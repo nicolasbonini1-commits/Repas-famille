@@ -163,7 +163,7 @@ function vueJour() {
     h("p", { class: j.gamelles_demain.length ? "fort" : "" },
       j.gamelles_demain.length ? `Ce soir, prévoir pour demain : ${j.gamelles_demain.join(" + ")} (${nb(j.parts.gamelles * coef, 1)} parts)` : "Pas de gamelle demain"));
 
-  const midi = j.midi && (j.midi_plat || (j.midi.note && j.midi.qui.length)) && h("section", { class: "carte" },
+  const midi = j.midi && (j.midi_plat || (j.midi.note && j.midi.qui.length > 0)) && h("section", { class: "carte" },
     h("h3", {}, "Midi"),
     h("p", {}, j.midi.note),
     j.midi_plat && S.d.plats[j.midi_plat] && h("p", { class: "plat" },
