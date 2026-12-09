@@ -82,7 +82,7 @@ def sport_du_jour(ag, d, aujourdhui):
             elif a["sport"] in MUSCU:
                 j["muscu_min"] += a.get("min", 0)
                 types.append("muscu")
-            noms.append(f"{a.get('nom', a['sport'])} ({a.get('km', 0):g} km, {a.get('dplus', 0):g} m D+, {a.get('min', 0)} min)"
+            noms.append(f"{a.get('nom', a['sport'])} ({round(a.get('km', 0), 1):g} km, {round(a.get('dplus', 0)):g} m D+, {a.get('min', 0)} min)".replace(".", ",")
                         if a["sport"] in COURSE else f"{a.get('nom', a['sport'])} ({a.get('min', 0)} min)")
         if j["course_min"]:
             if prevu and prevu.get("type", "").split()[0] in ("SL", "qualité") and j["course_min"] >= 45:
