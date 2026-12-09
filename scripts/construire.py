@@ -38,7 +38,7 @@ def ecrire(p, obj):
 def construire():
     cfg = lire(os.path.join(PRIVE, "famille.json"))
     plats = {k: v for k, v in lire(os.path.join(PRIVE, "plats.json")).items() if not k.startswith("_")}
-    semaines, utilises, erreurs = [], set(), []
+    semaines, utilises, erreurs, avertissements = [], set(), [], []
     for f in sorted(glob.glob(os.path.join(PRIVE, "agenda-*.json")))[-3:]:
         sid = os.path.basename(f)[len("agenda-"):-len(".json")]
         ctx = contexte(cfg, lire(f))
@@ -53,6 +53,9 @@ def construire():
                     if pid not in plats:
                         erreurs.append(f"{sid} {j['date']} : plat inconnu « {pid} »")
                     utilises.add(pid)
+        for pid in cfg.get("plats_hebdo", []):
+            if menu.get("diners") and pid not in menu["diners"].values():
+                avertissements.append(f"{sid} : « {pid} » manque (plat de chaque semaine)")
         semaines.append({"id": sid, "lundi": ctx["lundi"], "statut": menu.get("statut"),
                          "courses": menu.get("courses", {}), "notes": menu.get("notes", []),
                          "poids": ctx["poids"], "jours": ctx["jours"]})
@@ -72,6 +75,8 @@ def construire():
     sauvegarde = {os.path.basename(p): lire(p) for p in sorted(glob.glob(os.path.join(PRIVE, "*.json"))) if not p.endswith("donnees.json")}
     ecrire(os.path.join(DATA, "prive.enc.json"), chiffre(sauvegarde, code))
     ecrire(os.path.join(PRIVE, "donnees.json"), donnees)  # copie en clair, locale seulement (prive/ est ignoré par git)
+    for a in avertissements:
+        print("À noter :", a)
     print(f"OK : {len(semaines)} semaines, {len(utilises)} plats → data/donnees.enc.json, data/prive.enc.json")
 
 
