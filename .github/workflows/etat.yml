@@ -1,0 +1,45 @@
+name: etat
+# Applique un choix de Nico envoyé depuis l'appli (ticket « [courses] … ») dans etat.json,
+# pour que Manon le voie aussi. Seuls les tickets du propriétaire du dépôt sont pris en compte.
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: write
+  issues: write
+concurrency: etat
+jobs:
+  courses:
+    if: startsWith(github.event.issue.title, '[courses]') && github.event.issue.user.login == github.repository_owner
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mettre à jour etat.json
+        env:
+          CORPS: ${{ github.event.issue.body }}
+        run: |
+          python3 - <<'EOF'
+          import json, os, re, sys
+          m = re.search(r"\{.*?\}", os.environ.get("CORPS", ""), re.S)
+          if not m:
+              sys.exit("pas de JSON dans le ticket")
+          d = json.loads(m.group(0))
+          sem, c = str(d.get("semaine", "")), str(d.get("courses", ""))
+          if not re.fullmatch(r"\d{4}-S\d{2}", sem) or not (c == "aucune" or re.fullmatch(r"\d{4}-\d{2}-\d{2}", c)):
+              sys.exit(f"valeurs refusées : {sem!r} {c!r}")
+          e = json.load(open("etat.json"))
+          e.setdefault("semaines", {}).setdefault(sem, {})["courses"] = c
+          json.dump(e, open("etat.json", "w"), ensure_ascii=False, indent=1)
+          print(f"{sem} : courses = {c}")
+          EOF
+      - name: Enregistrer
+        run: |
+          git config user.name "repas-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add etat.json
+          git diff --cached --quiet || git commit -m "Jour des courses (ticket #${{ github.event.issue.number }})"
+          git pull --rebase && git push
+      - name: Fermer le ticket
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue close ${{ github.event.issue.number }} -R ${{ github.repository }} -c "Fait : Manon voit le nouveau jour des courses."

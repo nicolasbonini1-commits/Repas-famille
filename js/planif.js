@@ -1,0 +1,132 @@
+// Calculs faits dans le téléphone : replacer les dîners selon le jour des courses, et la liste de courses.
+// Aucune donnée n'est envoyée : tout se calcule à partir du fichier déchiffré.
+
+const JOUR_MS = 86400000;
+export const ecart = (a, b) => Math.round((new Date(a) - new Date(b)) / JOUR_MS); // a − b en jours
+export const ajoute = (iso, n) => new Date(new Date(iso).getTime() + n * JOUR_MS).toISOString().slice(0, 10);
+
+const LIB_CONTRAINTE = { simple: "plat simple", avance_ou_simple: "prêt d'avance ou simple", libre: "temps libre" };
+export const libelleContrainte = (c) => LIB_CONTRAINTE[c] || c;
+
+// Pourquoi ce plat ne va pas ce jour-là (liste vide = il va).
+export function problemes(plat, jour, coursesDate, coursesAvant) {
+  const p = [];
+  if (!plat) return p;
+  if (jour.contrainte === "simple" && !plat.simple) p.push(`trop long un soir « plat simple » (${plat.temps} min)`);
+  if (jour.contrainte === "avance_ou_simple" && !plat.simple && !plat.avance) p.push("ni simple ni préparable d'avance");
+  if ((jour.gamelles_demain || []).length && !plat.se_garde) p.push("ne se garde pas pour les gamelles");
+  const derniere = coursesDate && jour.date >= coursesDate ? coursesDate : coursesAvant;
+  if (derniere) {
+    const age = ecart(jour.date, derniere);
+    if (age > plat.conservation_j) p.push(`produits frais achetés ${age} j avant (max ${plat.conservation_j} j) : les congeler à l'achat`);
+  }
+  return p;
+}
+
+// Replace les dîners des jours à venir pour respecter les contraintes en bougeant le moins de plats possible.
+// reorganiser = faux : on garde le menu tel quel et on signale seulement les problèmes.
+export function planifier(semaine, plats, coursesDate, coursesAvant, aujourdhui, reorganiser = true) {
+  const jours = semaine.jours;
+  const mobiles = reorganiser ? jours.map((j, i) => i).filter((i) => jours[i].diner && jours[i].date >= aujourdhui) : [];
+  const platsMobiles = mobiles.map((i) => jours[i].diner);
+  const cout = (perm) => {
+    let deplaces = 0, viol = 0;
+    perm.forEach((pid, k) => {
+      const i = mobiles[k];
+      if (pid !== jours[i].diner) deplaces++;
+      viol += problemes(plats[pid], jours[i], coursesDate, coursesAvant).length;
+    });
+    return viol * 100 + deplaces;
+  };
+  let meilleur = platsMobiles.slice(), meilleurCout = cout(meilleur);
+  if (meilleurCout > 0 && mobiles.length <= 7) {
+    const perm = (arr, n = arr.length) => {
+      if (n <= 1) { const c = cout(arr); if (c < meilleurCout) { meilleurCout = c; meilleur = arr.slice(); } return; }
+      for (let i = 0; i < n; i++) {
+        perm(arr, n - 1);
+        const j = n % 2 ? 0 : i;
+        [arr[j], arr[n - 1]] = [arr[n - 1], arr[j]];
+      }
+    };
+    perm(platsMobiles.slice());
+  }
+  const diners = jours.map((j) => j.diner);
+  mobiles.forEach((i, k) => { diners[i] = meilleur[k]; });
+  const resultat = jours.map((j, i) => ({
+    date: j.date,
+    diner: diners[i],
+    deplace: diners[i] !== j.diner,
+    problemes: problemes(plats[diners[i]], j, coursesDate, coursesAvant),
+  }));
+  return resultat;
+}
+
+// Nombre de parts d'un midi.
+export function partsMidi(jour, reglages) {
+  const qui = (jour.midi && jour.midi.qui) || [];
+  const enfants = Object.fromEntries(reglages.enfants.map((e) => [e.nom, e.portion]));
+  let n = 0;
+  for (const q of qui) {
+    if (q === "Nico") n += jour.coef_nico;
+    else if (q === "Manon") n += 1;
+    else if (q === "famille") n += jour.parts.diner;
+    else if (q === "enfants") n += reglages.enfants.reduce((s, e) => s + e.portion, 0);
+    else n += enfants[q] || 1;
+  }
+  return n;
+}
+
+export function quantite(ing, parts, coef) {
+  return ing.qte * parts * coef;
+}
+
+export function prix(ing, q) {
+  if (ing.prix_u != null) return q * ing.prix_u;
+  if (ing.prix_kg != null) return (q / 1000) * ing.prix_kg;
+  return 0;
+}
+
+export function formate(q, u) {
+  if (u === "g" || u === "ml") {
+    if (q >= 1000) return `${(q / 1000).toFixed(1).replace(".", ",")} ${u === "g" ? "kg" : "L"}`;
+    return `${Math.ceil(q / 10) * 10} ${u}`;
+  }
+  const n = Math.ceil(q * 2) / 2;
+  return `${String(n).replace(".", ",")} ${u}${n > 1 ? "s" : ""}`;
+}
+
+// Liste de courses : ce qui est consommé à partir du jour des courses, regroupé par rayon.
+// Ce qui est mangé avant le jour des courses doit déjà être à la maison.
+export function listeCourses(semaine, plan, plats, reglages, coursesDate) {
+  const coef = reglages.coef_global;
+  const lignes = new Map();
+  const avant = new Map();
+  semaine.jours.forEach((j, i) => {
+    const repas = [];
+    if (plan[i].diner) repas.push([plan[i].diner, j.parts.total]);
+    if (j.midi_plat) repas.push([j.midi_plat, partsMidi(j, reglages)]);
+    for (const [pid, parts] of repas) {
+      const plat = plats[pid];
+      if (!plat) continue;
+      for (const ing of plat.ingredients) {
+        if (ing.placard) continue;
+        const cible = coursesDate && j.date >= coursesDate ? lignes : avant;
+        const cle = `${ing.nom}|${ing.u}`;
+        const l = cible.get(cle) || { nom: ing.nom, u: ing.u, rayon: ing.rayon, q: 0, prix: 0, pour: new Set() };
+        const q = quantite(ing, parts, coef);
+        l.q += q;
+        l.prix += prix(ing, q);
+        l.pour.add(j.jour.split(" ")[0]);
+        cible.set(cle, l);
+      }
+    }
+  });
+  const parRayon = (m) => {
+    const r = {};
+    for (const l of m.values()) (r[l.rayon] = r[l.rayon] || []).push(l);
+    for (const k in r) r[k].sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+    return r;
+  };
+  const total = [...lignes.values()].reduce((s, l) => s + l.prix, 0);
+  return { rayons: parRayon(lignes), avant: parRayon(avant), total };
+}
