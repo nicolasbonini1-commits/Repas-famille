@@ -26,6 +26,7 @@ Dans `prive/famille.json` (chiffré dans `data/prive.enc.json`) et dans la mémo
 Branche d'essai, test dans Chrome en format téléphone, changer `CACHE` dans `sw.js`, accord de Nico avant `main`.
 
 ## À faire
+- Plan sport de la semaine : rituel du dimanche pour l'instant ; à réévaluer (vendredi ou samedi), car le menu et les courses ont besoin du plan avant.
 - Tableau Poids du carnet (absent) : besoins calculés avec le dernier poids connu.
 - Prix réels : brancher les tickets Lidl.
 - Mise à jour quotidienne sans PC (tâche cloud) : à tester.
