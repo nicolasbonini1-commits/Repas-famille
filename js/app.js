@@ -1,5 +1,5 @@
 import { dechiffre } from "./crypto.js";
-import { planifier, listeCourses, quantite, formate, partsMidi, libelleContrainte, ajoute } from "./planif.js";
+import { planifier, listeCourses, quantite, formate, partsMidi, partsSemaine, coefNico, aCompleter, libelleContrainte, ajoute } from "./planif.js";
 
 const DEPOT = "nicolasbonini1-commits/Repas-famille";
 const LS = {
@@ -56,6 +56,13 @@ async function charger() {
   try {
     S.partage = await (await fetch("etat.json", { cache: "no-cache" })).json();
   } catch { /* hors ligne : on garde le local */ }
+  if (!S.d.semaines?.length || !S.d.semaines[0].jours?.length) {
+    return app.replaceChildren(h("section", { class: "carte code" },
+      h("div", { class: "bulle", "aria-hidden": "true" }, "🗓️"),
+      h("h2", {}, "Pas encore de menu"),
+      h("p", {}, "Aucune semaine n'est prête pour l'instant. Reviens après la prochaine mise à jour."),
+      h("p", { class: "petit" }, `Données du ${S.d.maj}`)));
+  }
   const auj = aujourdhuiIso();
   const idx = S.d.semaines.findIndex((s) => s.jours.some((j) => j.date === auj));
   S.sem = S.sem ?? (idx >= 0 ? idx : S.d.semaines.length - 1);
@@ -98,6 +105,12 @@ function planDe(i) {
   // Le menu a été pensé pour ce jour de courses : on ne réorganise que si le jour change.
   const prevu = s.courses?.date || s.courses?.proposee || null;
   return planifier(s, S.d.plats, c, coursesAvant(i), aujourdhuiIso(), c !== prevu);
+}
+
+function partsDe(i) {
+  const s = S.d.semaines[i];
+  const apres = S.d.semaines[i + 1]?.jours[0]?.besoins?.kcal;
+  return partsSemaine(s, planDe(i), S.d.plats, S.d.reglages, apres);
 }
 
 // ---------- rendu ----------
@@ -149,6 +162,7 @@ function vueJour() {
   S.sem = si;
   const plan = planDe(si)[ji];
   const plat = S.d.plats[plan.diner];
+  const parts = partsDe(si)[ji];
   const coef = S.d.reglages.coef_global;
   const aller = (d) => { const n = tous[pos + d]; if (n) { S.jour = n.j.date; rendu(); } };
   const demain = tous[pos + 1];
@@ -168,16 +182,16 @@ function vueJour() {
     j.pourquoi && h("p", { class: "dit" }, "💬 " + j.pourquoi),
     h("ul", { class: "raisons" }, j.raisons.map((r) => h("li", {}, r))),
     plat && h("details", {},
-      h("summary", {}, `Quantités pour ${nb(j.parts.total * coef, 1)} parts`),
-      h("p", { class: "petit" }, `${j.parts.detail} · ×${nb(coef, 2)} (réglage des portions)`),
-      h("ul", {}, plat.ingredients.filter((i) => !i.placard).map((i) =>
-        h("li", {}, `${i.nom} : ${formate(quantite(i, j.parts.total, coef), i.u)}`))),
+      h("summary", {}, `Quantités pour ${nb(parts.total * coef, 1)} parts`),
+      h("p", { class: "petit" }, `${parts.detail} · ×${nb(coef, 2)} (réglage des portions)`),
+      h("ul", {}, plat.ingredients.filter((i) => !i.placard || i.qte != null).map((i) =>
+        h("li", {}, `${i.nom} : ${formate(quantite(i, parts.total, coef), i.u)}${i.placard ? " (placard)" : ""}`))),
       h("ol", {}, plat.etapes.map((e) => h("li", {}, e)))),
     S.role === "nico" && plat && h("div", { class: "actions" },
       h("div", { class: "titre" }, "Les portions, c'était…"),
       [["Trop", "😮‍💨"], ["Juste", "👌"], ["Pas assez", "🍽️"]].map(([t, e]) => h("a", { class: "bouton", target: "_blank", rel: "noopener",
         href: issue(`[retour] portions ${t.toLowerCase()} – ${j.date} ${plan.diner}`,
-          `Portions : ${t}\nPlat : ${plat.nom}\nJour : ${j.jour}\nParts prévues : ${nb(j.parts.total * coef, 1)}\n\n(remarque libre :)`) }, `${e} ${t}`)),
+          `Portions : ${t}\nPlat : ${plat.nom}\nJour : ${j.jour}\nParts prévues : ${nb(parts.total * coef, 1)} (Nico ×${nb(parts.coef, 1)})\n\n(remarque libre :)`) }, `${e} ${t}`)),
       h("a", { class: "bouton", target: "_blank", rel: "noopener",
         href: issue(`[changer] ${j.date} ${plan.diner}`, `Changer le dîner du ${j.jour} (${plat.nom}).\nPourquoi / envie :`) }, "🔄 Changer ce plat")));
 
@@ -186,14 +200,14 @@ function vueJour() {
     h("div", { class: "ligne-gam" }, h("span", { class: "petit" }, "Ce midi"),
       h("div", { class: "gens" }, j.gamelles_midi.length ? j.gamelles_midi.map(perso) : h("span", { class: "petit" }, "personne"))),
     h("div", { class: "ligne-gam" }, h("span", { class: j.gamelles_demain.length ? "fort" : "petit" }, "À préparer ce soir"),
-      h("div", { class: "gens" }, j.gamelles_demain.length ? [...j.gamelles_demain.map(perso), h("span", { class: "petit" }, `${nb(j.parts.gamelles * coef, 1)} parts`)]
+      h("div", { class: "gens" }, j.gamelles_demain.length ? [...j.gamelles_demain.map(perso), h("span", { class: "petit" }, `${nb(parts.gamelles * coef, 1)} parts`)]
         : h("span", { class: "petit" }, "rien pour demain"))));
 
   const midi = j.midi && (j.midi_plat || (j.midi.note && j.midi.qui.length > 0)) && h("section", { class: "carte" },
     titre("☀️", "Midi"),
     h("p", {}, j.midi.note),
     j.midi_plat && S.d.plats[j.midi_plat] && h("p", { class: "plat" },
-      `${S.d.plats[j.midi_plat].nom} (${nb(partsMidi(j, S.d.reglages) * coef, 1)} parts)`));
+      `${S.d.plats[j.midi_plat].nom} (${nb(partsMidi(j, S.d.plats[j.midi_plat], S.d.reglages) * coef, 1)} parts)`));
 
   const b = j.besoins;
   const kc = { g: b.g * 4, p: b.p * 4, l: b.l * 9 };
@@ -210,13 +224,16 @@ function vueJour() {
     h("div", { class: "puces" },
       j.nico_poste && h("span", { class: "puce" }, `🏥 Garde ${j.nico_poste}`),
       h("span", { class: "puce" }, `🏃 ${j.sport.texte === "—" ? "pas de séance" : j.sport.texte}`),
-      h("span", { class: "puce libre" }, `🍽️ Ta portion ×${nb(j.coef_nico, 1)}`)),
+      h("span", { class: "puce libre" }, `🍽️ Ta portion ×${nb(parts.coef, 1)}`)),
     h("p", { class: "petit" }, `Sport : ${j.sport.source}`, j.sport.prevu && j.sport.source !== "prévu" ? ` · prévu : ${j.sport.prevu}` : ""),
     j.sans_seance && h("p", { class: "info" },
-      `Si la séance n'a pas lieu : ${nb(j.sans_seance.kcal)} kcal, glucides ${j.sans_seance.g} g, portion ×${nb(j.sans_seance.coef_nico, 1)}.`),
+      `Si la séance n'a pas lieu : ${nb(j.sans_seance.kcal)} kcal, glucides ${j.sans_seance.g} g, portion ×${nb(coefNico(j.sans_seance.kcal, plat, S.d.reglages), 1)}.`),
     b.alerte && h("p", { class: "petit" }, b.alerte),
     h("details", {}, h("summary", {}, "Calcul"), h("p", { class: "petit" }, b.detail),
-      h("p", { class: "petit" }, `Poids : ${S.d.semaines[si].poids.kg} kg (${S.d.semaines[si].poids.source}). Confiance moyenne.`)));
+      h("p", { class: "petit" }, `Portion : ${S.d.reglages.nico.note}`),
+      h("p", { class: "petit" }, `Poids : ${nb(S.d.semaines[si].poids.kg, 1)} kg (${S.d.semaines[si].poids.source}). Confiance moyenne.`)));
+
+  const completer = carteCompleter(j, plat, parts, tous[pos - 1]);
 
   let rappel = null;
   if (demain) {
@@ -236,7 +253,51 @@ function vueJour() {
       h("div", {}, h("span", { class: "jour" }, nomJour(j.date)), j.date === auj ? h("span", { class: "badge" }, "aujourd'hui") : null,
         h("div", { class: "petit" }, [j.nico_poste && `Nico ${j.nico_poste}`, j.manon_travail && `Manon ${j.manon_travail}`, j.vacances, ...j.evenements].filter(Boolean).join(" · ") || "—")),
       h("button", { onclick: () => aller(1), disabled: pos === tous.length - 1, "aria-label": "Jour suivant" }, "›")),
-    carteDiner, rappel, gam, midi, nico);
+    carteDiner, rappel, gam, midi, nico, completer);
+}
+
+// Ce que Nico mange à midi : sa gamelle (dîner d'hier, sa portion) ou le plat du midi ; sinon non compté.
+function midiNico(j, plat, hier) {
+  const R = S.d.reglages;
+  if (j.gamelles_midi.includes("Nico") && hier) {
+    const p = S.d.plats[planDe(hier.si)[hier.ji].diner];
+    const c = partsDe(hier.si)[hier.ji].coefGam;
+    if (p?.nutrition) return { kcal: p.nutrition.kcal * R.coef_global * c, p: p.nutrition.p * R.coef_global * c, texte: `gamelle (${p.nom})` };
+  }
+  const qui = j.midi?.qui || [];
+  const pm = S.d.plats[j.midi_plat];
+  if (pm?.nutrition && (qui.includes("Nico") || qui.includes("famille"))) {
+    const c = coefNico(j.besoins.kcal, pm, R);
+    return { kcal: pm.nutrition.kcal * R.coef_global * c, p: pm.nutrition.p * R.coef_global * c, texte: pm.nom };
+  }
+  return null;
+}
+
+// Carte « À compléter » : pour Nico seul ; l'assiette des enfants ne change jamais.
+function carteCompleter(j, plat, parts, hier) {
+  if (!plat?.nutrition) return null;
+  const c = aCompleter(j, plat, parts.coef, midiNico(j, plat, hier), S.d.reglages);
+  const fond = S.d.reglages.nico.fond;
+  const lignes = [
+    ["Besoins du jour", `${nb(j.besoins.kcal)} kcal`],
+    ["Fond moyen (petit-déj, fromage, compotes…)", `− ${nb(c.fond)}`],
+    [c.midi ? `Midi : ${c.midi.texte}` : "Midi à la maison : non compté", c.midi ? `− ${nb(c.midi.kcal, 0)}` : "—"],
+    [`Dîner : portion de Nico ×${nb(parts.coef, 1)}`, `− ${nb(c.diner.kcal, 0)}`],
+  ];
+  return h("section", { class: "carte completer" },
+    titre("➕", S.role === "nico" ? "À compléter (pour toi seul)" : "À compléter pour Nico (lui seul)"),
+    h("ul", { class: "bilan" }, lignes.map(([a, b]) => h("li", {}, h("span", {}, a), h("b", {}, b)))),
+    c.reste > 50
+      ? h("p", { class: "fort" }, `Reste ≈ ${nb(Math.round(c.reste / 10) * 10)} kcal à placer dans la journée`)
+      : h("p", { class: "fort" }, "Journée couverte : pas de complément d'énergie"),
+    c.reste > 50 && h("p", { class: "petit" }, `Repère : +${c.repere.g} g de ${c.repere.nom} ≈ ${c.repere.kcal} kcal. Collation, ravito ou dîner plus copieux : à toi de voir, rien n'est imposé au dîner.`),
+    h("p", {}, `Protéines du dîner : ${nb(c.diner.p, 0)} g pour un repère de ${c.cibleP} g.`),
+    c.proteines.length > 0
+      ? h("div", { class: "puces" }, h("span", { class: "petit" }, `+${nb(c.manqueP, 0)} g : au choix`),
+        c.proteines.map((o) => h("span", { class: "puce" }, `${o.texte} (+${nb(o.p, 0)} g, ${nb(o.kcal)} kcal)`)))
+      : h("p", { class: "petit" }, "Assez de protéines au dîner."),
+    h("details", {}, h("summary", {}, "Fond moyen"), h("ul", {}, fond.detail.map((d) => h("li", {}, `${d.nom} : ${d.kcal} kcal/j`))),
+      h("p", { class: "petit" }, fond._note)));
 }
 
 function choixCourses(i) {
@@ -295,7 +356,9 @@ function vueCourses() {
   const s = S.d.semaines[i];
   const c = coursesDe(i);
   const plan = planDe(i);
-  const L = listeCourses(s, plan, S.d.plats, S.d.reglages, c.date);
+  const suiv = S.d.semaines[i + 1];
+  const suite = suiv && { semaine: suiv, plan: planDe(i + 1), parts: partsDe(i + 1), coursesDate: coursesDe(i + 1).date };
+  const L = listeCourses(s, plan, partsDe(i), S.d.plats, S.d.reglages, c.date, suite);
   const cles = LS.get("coches", {});
   const coches = new Set(cles[s.id] || []);
   const basculer = (k) => { coches.has(k) ? coches.delete(k) : coches.add(k); cles[s.id] = [...coches]; LS.set("coches", cles); rendu(); };
@@ -315,7 +378,8 @@ function vueCourses() {
     c.date ? h("section", { class: "carte" },
       h("div", { class: "total" }, h("span", { class: "fort" }, "Total estimé"), h("b", {}, `${nb(L.total, 0)} €`)),
       h("div", { class: "progres", role: "img", "aria-label": `${nbCoches} sur ${nbLignes} cochés` }, barre),
-      h("div", { class: "petit" }, `${nbCoches} / ${nbLignes} dans le panier · prix ${S.d.reglages.prix_source} ; huile, épices, sel non comptés`))
+      h("div", { class: "petit" }, `${nbCoches} / ${nbLignes} dans le panier · prix ${S.d.reglages.prix_source} ; huile, beurre, épices, sel : placard`),
+      !suite && h("p", { class: "petit" }, "Le menu de la semaine suivante n'est pas encore prêt : ses premiers repas ne sont pas dans cette liste."))
       : h("p", { class: "info" }, "Pas de courses cette semaine : tout doit être à la maison."),
     bloc(L.rayons, true),
     Object.keys(L.avant).length > 0 && h("details", { class: "carte" },
@@ -327,14 +391,17 @@ function vueRecettes() {
   const i = S.sem;
   const s = S.d.semaines[i];
   const plan = planDe(i);
+  const parts = partsDe(i);
   const coef = S.d.reglages.coef_global;
   return h("div", {}, chipsSemaine(), s.jours.map((j, k) => {
     const plat = S.d.plats[plan[k].diner];
     if (!plat) return null;
     return h("details", { class: "carte" },
       h("summary", {}, `${icone(plat)} `, h("b", {}, j.jour), ` · ${plat.nom}`),
-      h("p", { class: "meta" }, `${plat.temps} min · ${plat.simple ? "simple" : plat.avance ? "se prépare d'avance" : "à faire le soir"} · ${nb(j.parts.total * coef, 1)} parts`),
-      h("ul", {}, plat.ingredients.map((ing) => h("li", {}, ing.placard ? `${ing.nom} (placard)` : `${ing.nom} : ${formate(quantite(ing, j.parts.total, coef), ing.u)}`))),
+      h("p", { class: "meta" }, `${plat.temps} min · ${plat.simple ? "simple" : plat.avance ? "se prépare d'avance" : "à faire le soir"} · ${nb(parts[k].total * coef, 1)} parts`),
+      plat.nutrition && h("p", { class: "petit" }, `Une part d'adulte : ${plat.nutrition.kcal} kcal avant réglage · P ${plat.nutrition.p} g · G ${plat.nutrition.g} g · L ${plat.nutrition.l} g (Ciqual 2025)`),
+      h("ul", {}, plat.ingredients.map((ing) => h("li", {}, ing.qte == null ? `${ing.nom} (placard)`
+        : `${ing.nom} : ${formate(quantite(ing, parts[k].total, coef), ing.u)}${ing.placard ? " (placard)" : ""}`))),
       h("ol", {}, plat.etapes.map((e) => h("li", {}, e))));
   }));
 }

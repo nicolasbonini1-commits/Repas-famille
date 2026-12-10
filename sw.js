@@ -1,6 +1,6 @@
 // Marche sans réseau (magasin) : l'appli et les dernières données restent en mémoire.
 // Changer CACHE à chaque modification de l'appli.
-const CACHE = "repas-v2";
+const CACHE = "repas-v3";
 const COQUILLE = ["./", "index.html", "css/app.css", "js/app.js", "js/planif.js", "js/crypto.js", "manifest.json", "icons/icone-192.png"];
 
 self.addEventListener("install", (e) => {

@@ -175,3 +175,9 @@ details[open] summary::before { content: "▾ "; }
 .code .bulle { margin: 0 auto 10px; }
 .code input { width: 100%; padding: 14px 18px; border-radius: 999px; border: 2px solid var(--ligne); margin: 10px 0; background: var(--fond); color: var(--texte); text-align: center; font-size: 1.05rem; }
 .code button { border: 0; border-radius: 999px; padding: 12px 28px; font-weight: 800; }
+/* Carte « À compléter » (Nico seul) */
+.carte.completer { border-left: 5px solid var(--vert); }
+.carte.completer .bilan { list-style: none; padding: 0; margin: 4px 0 10px; }
+.carte.completer .bilan li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--ligne); font-size: .92rem; }
+.carte.completer .bilan li:first-child b { color: var(--texte); }
+.carte.completer .bilan b { white-space: nowrap; }

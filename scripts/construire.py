@@ -4,8 +4,11 @@
   python3 scripts/construire.py            # prive/* → data/donnees.enc.json + data/prive.enc.json
   python3 scripts/construire.py restaurer  # data/prive.enc.json → prive/ (nouvelle machine, session cloud)
 
-Étapes : pour chaque prive/agenda-<S>.json, recalcule le contexte (journee.py), y ajoute le menu
-prive/menu-<S>.json et les plats utilisés ; garde les 3 dernières semaines.
+Étapes : poids = moyenne des pesées de prive/poids.json (14 derniers jours, ≥ 3 pesées) ; pour chaque
+prive/agenda-<S>.json, recalcule le contexte (journee.py), y ajoute le menu prive/menu-<S>.json et les
+plats utilisés avec leurs kcal Ciqual (ciqual.py) ; garde les 3 dernières semaines. Contrôles d'équilibre :
+poisson 2 fois par semaine, au moins 1 végétarien, pas le même dîner à moins de 14 jours.
+prive/poids.json (copie du tableau Poids du carnet) : [{"date": "2026-12-14", "kg": 70.0}, …]
 prive.enc.json = sauvegarde chiffrée de tout le dossier prive/ (règles, plats, agendas, menus),
 pour pouvoir reprendre depuis n'importe où sans rien de personnel en clair dans le dépôt public.
 """
@@ -13,13 +16,14 @@ import glob
 import json
 import os
 import sys
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 RACINE = os.path.dirname(ICI)
 sys.path.insert(0, ICI)
 from chiffre import chiffre, dechiffre, lire_code  # noqa: E402
 from journee import construire as contexte  # noqa: E402
+from ciqual import nutrition_aliment, nutrition_plat  # noqa: E402
 
 PRIVE = os.path.join(RACINE, "prive")
 DATA = os.path.join(RACINE, "data")
@@ -35,9 +39,82 @@ def ecrire(p, obj):
         json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
 
 
+def moyenne(pesees, debut, fin):
+    v = [p["kg"] for p in pesees if debut < date.fromisoformat(p["date"]) <= fin]
+    return (sum(v) / len(v), len(v)) if v else (None, 0)
+
+
+def poids(cfg, aujourdhui, messages):
+    """Remplace le poids de famille.json par la moyenne des pesées récentes ; prépare le recalage."""
+    f = os.path.join(PRIVE, "poids.json")
+    if not os.path.exists(f):
+        messages.append("Poids : pas encore de pesées (prive/poids.json) : poids de famille.json utilisé.")
+        return
+    n = cfg["nico"]
+    pz = n.get("pesee", {})
+    fen, mini = pz.get("fenetre_j", 14), pz.get("min_pesees", 3)
+    pesees = lire(f)
+    kg, nb = moyenne(pesees, aujourdhui - timedelta(days=fen), aujourdhui)
+    if nb < mini:
+        messages.append(f"Poids : {nb} pesée(s) sur {fen} j (il en faut {mini}) : poids de famille.json gardé.")
+        return
+    ref = n.get("mb_poids_ref_kg", n["poids_kg"])
+    n["mb_kcal"] = round(n["mb_kcal"] + 10 * (kg - ref))
+    n["poids_kg"] = round(kg, 1)
+    n["poids_source"] = f"moyenne de {nb} pesées à jeun sur {fen} j"
+    avant, nb2 = moyenne(pesees, aujourdhui - timedelta(days=2 * fen), aujourdhui - timedelta(days=fen))
+    if nb2 >= mini:
+        d = kg - avant
+        ecart = d * 7700 / fen  # ≈ 7700 kcal par kg (approximation)
+        messages.append(f"Recalage : {avant:.1f} → {kg:.1f} kg en {fen} j ({d:+.1f} kg : apports ≈ {abs(ecart):.0f} kcal/j "
+                        f"{'au-dessus' if d > 0 else 'en dessous'} de la dépense réelle)."
+                        + (" À discuter avec Nico (facteurs, plafond ×1,3, fond moyen)." if abs(d) >= 0.5 else " Rien à changer."))
+
+
+def equilibre(plats, messages):
+    """Poisson 2/sem., ≥ 1 végétarien, pas le même dîner à moins de 14 jours (tous les menus écrits)."""
+    diners = []
+    for fm in sorted(glob.glob(os.path.join(PRIVE, "menu-*.json"))):
+        sid = os.path.basename(fm)[len("menu-"):-len(".json")]
+        d = lire(fm).get("diners", {})
+        types = [plats.get(pid, {}).get("type", "") for pid in d.values()]
+        if d:
+            if sum("poisson" in t for t in types) < 2:
+                messages.append(f"{sid} : moins de 2 dîners de poisson")
+            if not any("végé" in t for t in types):
+                messages.append(f"{sid} : aucun dîner végétarien")
+        diners += [(date.fromisoformat(j), pid) for j, pid in d.items()]
+    diners.sort()
+    for i, (d1, p1) in enumerate(diners):
+        for d2, p2 in diners[i + 1:]:
+            if (d2 - d1).days >= 14:
+                break
+            if p1 == p2:
+                messages.append(f"« {p1} » servi le {d1:%d/%m} et le {d2:%d/%m} (moins de 14 jours)")
+
+
+def reglages(cfg):
+    p, comp = cfg["portions"], cfg["complement_nico"]
+    unite = lambda a: {**a, **nutrition_aliment(a["code"], a["g_u"])}
+    cent = lambda a: {**a, **nutrition_aliment(a["code"], 100)}
+    return {"coef_global": p["coef_global"], "coef_note": p["_coef_note"], "enfants": cfg["enfants"],
+            "nico": {"part_diner": p["diner_part_kcal_nico"], "coef_min": p["coef_nico_min"], "coef_max": p["coef_nico_max"],
+                     "note": p["_nico_note"], "kg": cfg["nico"]["poids_kg"],
+                     "prot_diner_g": round(comp["prot_diner_g_kg"] * cfg["nico"]["poids_kg"]), "seuil_g": comp["seuil_g"],
+                     "proteines": [unite(a) for a in comp["proteines"]] + ([comp["whey"]] if comp.get("whey") else []),
+                     "energie_100g": [cent(a) for a in comp["energie"]],
+                     "fond": cfg["fond_moyen"]},
+            "prix_source": "estimés (aucun ticket Lidl enregistré)"}
+
+
 def construire():
     cfg = lire(os.path.join(PRIVE, "famille.json"))
+    messages = []
+    poids(cfg, date.today(), messages)
     plats = {k: v for k, v in lire(os.path.join(PRIVE, "plats.json")).items() if not k.startswith("_")}
+    for k, v in plats.items():
+        v["nutrition"] = nutrition_plat(v)  # erreur si un ingrédient chiffré n'a pas de code Ciqual
+    equilibre(plats, messages)
     semaines, utilises, erreurs, avertissements = [], set(), [], []
     for f in sorted(glob.glob(os.path.join(PRIVE, "agenda-*.json")))[-3:]:
         sid = os.path.basename(f)[len("agenda-"):-len(".json")]
@@ -62,10 +139,9 @@ def construire():
     if erreurs:
         sys.exit("\n".join(erreurs))
     donnees = {
-        "version": 1,
+        "version": 2,
         "maj": datetime.now().strftime("%Y-%m-%d %H:%M"),
-        "reglages": {"coef_global": cfg["portions"]["coef_global"], "coef_note": cfg["portions"]["_coef_note"],
-                     "enfants": cfg["enfants"], "prix_source": "estimés (aucun ticket Lidl enregistré)"},
+        "reglages": reglages(cfg),
         "plats": {k: plats[k] for k in sorted(utilises)},
         "semaines": semaines,
     }
@@ -75,7 +151,7 @@ def construire():
     sauvegarde = {os.path.basename(p): lire(p) for p in sorted(glob.glob(os.path.join(PRIVE, "*.json"))) if not p.endswith("donnees.json")}
     ecrire(os.path.join(DATA, "prive.enc.json"), chiffre(sauvegarde, code))
     ecrire(os.path.join(PRIVE, "donnees.json"), donnees)  # copie en clair, locale seulement (prive/ est ignoré par git)
-    for a in avertissements:
+    for a in avertissements + messages:
         print("À noter :", a)
     print(f"OK : {len(semaines)} semaines, {len(utilises)} plats → data/donnees.enc.json, data/prive.enc.json")
 

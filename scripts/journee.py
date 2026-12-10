@@ -3,16 +3,20 @@
 
   python3 scripts/journee.py prive/famille.json prive/agenda-AAAA-Sxx.json > prive/contexte-AAAA-Sxx.json
 
-Entrée agenda (écrite par Claude à partir des agendas Google et de Strava, en lecture seule) :
+Entrée agenda (écrite par Claude à partir des agendas Google et de Strava, en lecture seule).
+Exemple FICTIF (ne jamais mettre de vraies séances ni de vrais horaires ici : le dépôt est public) :
 {
-  "lundi": "2026-12-14", "aujourdhui": "2026-12-09",
-  "nico": [{"date": "2026-12-15", "titre": "J2"}],                 # gardes (Planning famille)
-  "manon": [{"titre": "Matin", "debut": "2026-12-14T06:15", "fin": "2026-12-14T13:45"}],
-  "evenements": [{"date": "2026-12-18", "titre": "Spectacle", "debut": "18:30", "fin": "19:30"}],
-  "sport_prevu": {"2026-12-13": {"type": "SL", "seance": "SL 1h20 Z2", "course_km": 12, "dplus": 275, "course_min": 80}},
-  "strava": [{"date": "2026-12-07", "sport": "TrailRun", "km": 15.8, "dplus": 286, "min": 82, "nom": "Fartlek"}],
+  "lundi": "2027-03-01", "aujourdhui": "2027-02-24",
+  "nico": [{"date": "2027-03-02", "titre": "J2"}],                 # gardes (Planning famille)
+  "manon": [{"titre": "Matin", "debut": "2027-03-01T07:00", "fin": "2027-03-01T14:00"}],
+  "evenements": [{"date": "2027-03-05", "titre": "Réunion", "debut": "18:00", "fin": "19:00"}],
+  "sport_prevu": {"2027-03-07": {"type": "SL", "seance": "SL 1h30 Z2", "course_km": 14, "dplus": 300, "course_min": 90}},
+  "strava": [{"date": "2027-03-01", "sport": "Run", "km": 10.0, "dplus": 100, "min": 60, "nom": "Footing"}],
   "apres": {"nico_poste": "J1", "manon_travail": false}            # le lundi suivant (gamelles du dimanche soir)
 }
+Strava : "date" = start_date_local (date locale de la séance, pas start_date qui est en UTC).
+Types de séance acceptés : SL, SL longue, EF, qualité, vélo, muscu, rando (accents, majuscules et
+tirets indifférents : « qualite », « Velo », « SL-longue » sont reconnus).
 Règle clé : le réalisé (Strava) remplace le prévu. Un jour passé sans activité Strava = pas de séance,
 même si l'agenda en prévoyait une (l'Agenda Sportif n'est pas mis à jour quand Nico change de plan).
 """
@@ -21,7 +25,7 @@ import sys
 from datetime import date, datetime, timedelta
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
-from besoins import besoins_jour  # noqa: E402
+from besoins import besoins_jour, premier_mot  # noqa: E402
 
 JOURS = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]
 COURSE = {"Run", "TrailRun", "VirtualRun"}
@@ -48,7 +52,8 @@ def manon_travail(cfg, evts, d):
         if deb.date() != d:
             continue
         duree_h = (fin - deb).total_seconds() / 3600
-        mot = any(k.lower() == e["titre"].split()[0].lower() for k in m["travail_mots_cles"])
+        mots = (e.get("titre") or "").split()
+        mot = bool(mots) and any(k.lower() == mots[0].lower() for k in m["travail_mots_cles"])
         if duree_h >= m["travail_si_duree_min_h"] or mot:
             return f"{e['titre']} {deb:%H:%M}–{fin:%H:%M}"
     return None
@@ -85,8 +90,9 @@ def sport_du_jour(ag, d, aujourdhui):
             noms.append(f"{a.get('nom', a['sport'])} ({round(a.get('km', 0), 1):g} km, {round(a.get('dplus', 0)):g} m D+, {a.get('min', 0)} min)".replace(".", ",")
                         if a["sport"] in COURSE else f"{a.get('nom', a['sport'])} ({a.get('min', 0)} min)")
         if j["course_min"]:
-            if prevu and prevu.get("type", "").split()[0] in ("SL", "qualité") and j["course_min"] >= 45:
-                types.insert(0, prevu["type"].split()[0])
+            p1 = premier_mot(prevu.get("type")) if prevu else ""
+            if p1 in ("sl", "qualité") and j["course_min"] >= 45:
+                types.insert(0, "SL" if p1 == "sl" else "qualité")
             else:
                 types.insert(0, "SL" if j["course_min"] >= 90 else "EF")
         j["type"] = " + ".join(types) or "repos"
@@ -102,7 +108,11 @@ def sport_du_jour(ag, d, aujourdhui):
 def construire(cfg, ag):
     lundi = date.fromisoformat(ag["lundi"])
     aujourdhui = date.fromisoformat(ag["aujourdhui"])
-    postes = {e["date"]: e["titre"].split()[0] for e in ag.get("nico", []) if e["titre"].split()[0] in cfg["nico"]["postes"]}
+    postes = {}
+    for e in ag.get("nico", []):
+        mots = (e.get("titre") or "").split()
+        if mots and mots[0].upper() in cfg["nico"]["postes"]:
+            postes[e["date"]] = mots[0].upper()
     jours = []
     for i in range(7):
         d = lundi + timedelta(days=i)
@@ -164,33 +174,21 @@ def construire(cfg, ag):
             j["gamelles_demain"] = jours[i + 1]["gamelles_midi"]
         else:
             j["gamelles_demain"] = (["Nico"] if apres.get("nico_poste") else []) + (["Manon"] if apres.get("manon_travail") else [])
-    # Besoins de Nico (réalisé si dispo, sinon prévu)
+    # Besoins de Nico (réalisé si dispo, sinon prévu). La portion (×1,0–1,3) est calculée dans le
+    # téléphone (js/planif.js) avec les kcal réelles du plat, car les dîners peuvent y être déplacés.
     kg, mb = cfg["nico"]["poids_kg"], cfg["nico"]["mb_kcal"]
-    p = cfg["portions"]
-    for i, j in enumerate(jours):
+    for j in jours:
         s = dict(j["sport"])
         s["type"] = ("garde " + j["nico_poste"] + (" + " + s["type"] if s["type"] != "repos" else "")) if j["nico_poste"] else s["type"]
-        # Règle de la famille (6/12/2026) : pas de surplus la veille ; le surplus se prend le jour même,
-        # seulement si la séance a lieu. Donc veille_sl toujours faux, et pour une séance seulement
-        # prévue on calcule aussi la version « sans séance ».
-        b = besoins_jour(kg, mb, s, veille_sl=False)
+        b = besoins_jour(kg, mb, s)
         b["type"] = s["type"]
         j["besoins"] = b
-        coef = lambda kcal: max(1.0, min(1.6, round(p["diner_part_kcal_nico"] * kcal / p["diner_adulte_kcal"], 1)))
-        j["coef_nico"] = coef(b["kcal"])
         if j["sport"]["source"] == "prévu" and j["sport"]["type"] != "repos":
             base = {"type": "garde " + j["nico_poste"] if j["nico_poste"] else "repos"}
-            bs = besoins_jour(kg, mb, base, veille_sl=False)
-            j["sans_seance"] = {"kcal": bs["kcal"], "g": bs["g"], "p": bs["p"], "l": bs["l"], "coef_nico": coef(bs["kcal"])}
-    for i, j in enumerate(jours):
-        coef_demain = jours[i + 1]["coef_nico"] if i + 1 < 7 else 1.1
-        enfants = sum(e["portion"] for e in cfg["enfants"])
-        diner = j["coef_nico"] + 1 + enfants
-        gam = sum(coef_demain if g == "Nico" else 1 for g in j["gamelles_demain"])
-        j["parts"] = {"diner": round(diner, 2), "gamelles": round(gam, 2), "total": round(diner + gam, 2),
-                      "detail": (f"Nico {j['coef_nico']:g} + Manon 1 + enfants {enfants:g}"
-                                 + (f" + gamelles {', '.join(j['gamelles_demain'])} {gam:g}" if gam else "")).replace(".", ",")}
-    return {"lundi": ag["lundi"], "maj": ag["aujourdhui"], "poids": {"kg": kg, "source": cfg["nico"]["poids_source"]},
+            bs = besoins_jour(kg, mb, base)
+            j["sans_seance"] = {"kcal": bs["kcal"], "g": bs["g"], "p": bs["p"], "l": bs["l"]}
+    return {"lundi": ag["lundi"], "maj": ag["aujourdhui"],
+            "poids": {"kg": kg, "mb": mb, "source": cfg["nico"]["poids_source"]},
             "jours": jours}
 
 

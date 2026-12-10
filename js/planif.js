@@ -61,19 +61,72 @@ export function planifier(semaine, plats, coursesDate, coursesAvant, aujourdhui,
   return resultat;
 }
 
+// ---------- portions ----------
+const arrondi1 = (x) => Math.round(x * 10) / 10;
+
+// Portion de Nico : 0,3 × besoins du jour ÷ (kcal réelles d'une part × coefficient global), bornée 1,0–1,3.
+// Les enfants et Manon ne changent jamais.
+export function coefNico(besoinsKcal, plat, reglages) {
+  const n = reglages.nico;
+  const kcal = plat?.nutrition?.kcal;
+  if (!kcal || !besoinsKcal) return n.coef_min;
+  return Math.max(n.coef_min, Math.min(n.coef_max, arrondi1((n.part_diner * besoinsKcal) / (kcal * reglages.coef_global))));
+}
+
+const sommeEnfants = (reglages) => reglages.enfants.reduce((s, e) => s + e.portion, 0);
+
+// Parts d'un dîner : Nico (coef) + Manon 1 + enfants, plus les gamelles du lendemain faites avec le même plat.
+export function partsDiner(jour, plat, besoinsDemainKcal, reglages) {
+  const coef = coefNico(jour.besoins.kcal, plat, reglages);
+  const coefGam = coefNico(besoinsDemainKcal || jour.besoins.kcal, plat, reglages);
+  const enfants = sommeEnfants(reglages);
+  const diner = coef + 1 + enfants;
+  const gam = (jour.gamelles_demain || []).reduce((s, g) => s + (g === "Nico" ? coefGam : 1), 0);
+  const v = (x) => String(arrondi1(x)).replace(".", ",");
+  return {
+    coef, coefGam, diner, gamelles: gam, total: diner + gam,
+    detail: `Nico ${v(coef)} + Manon 1 + enfants ${v(enfants)}` + (gam ? ` + gamelles ${jour.gamelles_demain.join(", ")} ${v(gam)}` : ""),
+  };
+}
+
+// Parts de chaque jour d'une semaine selon le plan (dîners éventuellement déplacés).
+export function partsSemaine(semaine, plan, plats, reglages, besoinsApresKcal) {
+  const jours = semaine.jours;
+  return jours.map((j, i) => partsDiner(j, plats[plan[i].diner], i + 1 < jours.length ? jours[i + 1].besoins.kcal : besoinsApresKcal, reglages));
+}
+
 // Nombre de parts d'un midi.
-export function partsMidi(jour, reglages) {
+export function partsMidi(jour, plat, reglages) {
   const qui = (jour.midi && jour.midi.qui) || [];
   const enfants = Object.fromEntries(reglages.enfants.map((e) => [e.nom, e.portion]));
   let n = 0;
   for (const q of qui) {
-    if (q === "Nico") n += jour.coef_nico;
+    if (q === "Nico") n += coefNico(jour.besoins.kcal, plat, reglages);
     else if (q === "Manon") n += 1;
-    else if (q === "famille") n += jour.parts.diner;
-    else if (q === "enfants") n += reglages.enfants.reduce((s, e) => s + e.portion, 0);
+    else if (q === "famille") n += coefNico(jour.besoins.kcal, plat, reglages) + 1 + sommeEnfants(reglages);
+    else if (q === "enfants") n += sommeEnfants(reglages);
     else n += enfants[q] || 1;
   }
   return n;
+}
+
+// Ce qui reste à couvrir pour Nico ce jour-là (pour lui seul, jamais pour les enfants).
+// midi = {kcal, p, texte} ce que Nico mange à midi (gamelle ou plat), ou null si non compté.
+export function aCompleter(jour, plat, coef, midi, reglages) {
+  const n = reglages.nico;
+  const part = (x) => (plat?.nutrition ? plat.nutrition[x] * reglages.coef_global * coef : 0);
+  const diner = { kcal: part("kcal"), p: part("p") };
+  const fond = n.fond.kcal;
+  const reste = jour.besoins.kcal - fond - diner.kcal - (midi ? midi.kcal : 0);
+  const manqueP = n.prot_diner_g - diner.p;
+  const proteines = manqueP >= n.seuil_g ? n.proteines.map((a) => {
+    const nb = Math.max(1, Math.ceil(manqueP / a.p));
+    return { texte: `${nb} ${nb > 1 ? a.pluriel : a.nom}`, p: nb * a.p, kcal: nb * a.kcal };
+  }) : [];
+  const nom = (plat?.nom || "").toLowerCase();
+  const feculent = n.energie_100g.find((e) => e.mots.some((m) => nom.includes(m))) || n.energie_100g[n.energie_100g.length - 1];
+  return { diner, fond, midi, reste, cibleP: n.prot_diner_g, manqueP, proteines,
+    repere: { nom: feculent.nom, g: 50, kcal: Math.round(feculent.kcal / 2), p: feculent.p / 2 } };
 }
 
 export function quantite(ing, parts, coef) {
@@ -96,31 +149,40 @@ export function formate(q, u) {
 }
 
 // Liste de courses : ce qui est consommé à partir du jour des courses, regroupé par rayon.
-// Ce qui est mangé avant le jour des courses doit déjà être à la maison.
-export function listeCourses(semaine, plan, plats, reglages, coursesDate) {
+// Ce qui est mangé avant le jour des courses doit déjà être à la maison (acheté aux courses précédentes).
+// suite = {semaine, plan, parts, coursesDate} de la semaine suivante : ses repas jusqu'à la veille de ses
+// propres courses sont achetés maintenant (sinon ils ne seraient sur aucune liste).
+export function listeCourses(semaine, plan, parts, plats, reglages, coursesDate, suite = null) {
   const coef = reglages.coef_global;
   const lignes = new Map();
   const avant = new Map();
-  semaine.jours.forEach((j, i) => {
+  const ajouteJour = (j, pl, pa, cible, etiquette) => {
     const repas = [];
-    if (plan[i].diner) repas.push([plan[i].diner, j.parts.total]);
-    if (j.midi_plat) repas.push([j.midi_plat, partsMidi(j, reglages)]);
-    for (const [pid, parts] of repas) {
+    if (pl.diner) repas.push([pl.diner, pa.total]);
+    if (j.midi_plat) repas.push([j.midi_plat, partsMidi(j, plats[j.midi_plat], reglages)]);
+    for (const [pid, n] of repas) {
       const plat = plats[pid];
       if (!plat) continue;
       for (const ing of plat.ingredients) {
         if (ing.placard) continue;
-        const cible = coursesDate && j.date >= coursesDate ? lignes : avant;
         const cle = `${ing.nom}|${ing.u}`;
         const l = cible.get(cle) || { nom: ing.nom, u: ing.u, rayon: ing.rayon, q: 0, prix: 0, pour: new Set() };
-        const q = quantite(ing, parts, coef);
+        const q = quantite(ing, n, coef);
         l.q += q;
         l.prix += prix(ing, q);
-        l.pour.add(j.jour.split(" ")[0]);
+        l.pour.add(etiquette);
         cible.set(cle, l);
       }
     }
+  };
+  semaine.jours.forEach((j, i) => {
+    ajouteJour(j, plan[i], parts[i], coursesDate && j.date >= coursesDate ? lignes : avant, j.jour.split(" ")[0]);
   });
+  if (coursesDate && suite) {
+    suite.semaine.jours.forEach((j, i) => {
+      if (!suite.coursesDate || j.date < suite.coursesDate) ajouteJour(j, suite.plan[i], suite.parts[i], lignes, j.jour);
+    });
+  }
   const parRayon = (m) => {
     const r = {};
     for (const l of m.values()) (r[l.rayon] = r[l.rayon] || []).push(l);
