@@ -1,5 +1,5 @@
 import { dechiffre } from "./crypto.js";
-import { planifier, listeCourses, quantite, formate, partsMidi, partsSemaine, coefNico, aCompleter, libelleContrainte, ajoute } from "./planif.js";
+import { planifier, listeCourses, quantite, formate, partsMidi, partsSemaine, coefNico, aCompleter, libelleContrainte, ajoute, ageSiAnciennes } from "./planif.js";
 
 const DEPOT = "nicolasbonini1-commits/Repas-famille";
 const LS = {
@@ -7,7 +7,7 @@ const LS = {
   set(k, v) { localStorage.setItem(k, JSON.stringify(v)); },
 };
 const app = document.getElementById("app");
-const S = { d: null, partage: { semaines: {} }, vue: LS.get("vue", "auj"), sem: null, jour: null, role: "manon" };
+const S = { d: null, partage: { semaines: {} }, vue: LS.get("vue", "auj"), sem: null, jour: null, recette: false, role: "manon" };
 
 // ---------- petits outils ----------
 function h(tag, attrs = {}, ...enfants) {
@@ -114,6 +114,12 @@ function partsDe(i) {
 }
 
 // ---------- rendu ----------
+function alerteAnciennes() {
+  const age = ageSiAnciennes(S.d.maj, aujourdhuiIso());
+  return age !== null && h("p", { class: "alerte anciennes", role: "status" },
+    `⚠️ Données du ${nomJour(S.d.maj.slice(0, 10))} (il y a ${age} jours) : séances, gardes et menus ont pu changer. Vérifie dans l'agenda.`);
+}
+
 function rendu() {
   LS.set("vue", S.vue);
   const vues = { auj: vueJour, sem: vueSemaine, courses: vueCourses, recettes: vueRecettes };
@@ -126,7 +132,7 @@ function rendu() {
     h("header", {}, h("div", { class: "logo", "aria-hidden": "true" }, "🍽️"),
       h("div", { class: "titres" }, h("h1", {}, `${salut} ${S.role === "nico" ? "Nico" : "Manon"} 👋`),
         h("div", { class: "role" }, S.role === "nico" ? "Les repas de la famille · tu peux tout régler" : "Les repas de la famille"))),
-    h("main", {}, contenu),
+    h("main", {}, alerteAnciennes(), contenu),
     h("nav", {}, onglet("auj", "🍽️", "Jour"), onglet("sem", "📅", "Semaine"), onglet("courses", "🛒", "Courses"), onglet("recettes", "📖", "Recettes")),
     h("footer", {}, `Mis à jour le ${S.d.maj} · prix ${S.d.reglages.prix_source}`));
 }
@@ -150,6 +156,12 @@ function icone(plat) {
 const ICO_CONTRAINTE = { simple: "⚡ Vite fait", avance_ou_simple: "⏰ Prêt d'avance", libre: "🌿 Tranquille" };
 const puceContrainte = (c) => h("span", { class: `puce ${c}`, title: libelleContrainte(c) }, ICO_CONTRAINTE[c] || c);
 const titre = (ico, txt) => h("h3", {}, h("span", { class: "ico", "aria-hidden": "true" }, ico), txt);
+// Recette complète d'un plat (la même dans « Jour » et dans « Recettes »).
+const recette = (plat, parts, coef) => [
+  plat.nutrition && h("p", { class: "petit" }, `Une part d'adulte : ${plat.nutrition.kcal} kcal avant réglage · P ${plat.nutrition.p} g · G ${plat.nutrition.g} g · L ${plat.nutrition.l} g (Ciqual 2025)`),
+  h("ul", {}, plat.ingredients.map((ing) => h("li", {}, ing.qte == null ? `${ing.nom} (placard)`
+    : `${ing.nom} : ${formate(quantite(ing, parts.total, coef), ing.u)}${ing.placard ? " (placard)" : ""}`))),
+  h("ol", {}, plat.etapes.map((e) => h("li", {}, e)))];
 const perso = (nom) => h("span", { class: `perso ${nom.toLowerCase()}` }, h("i", { "aria-hidden": "true" }, nom[0]), nom);
 
 function vueJour() {
@@ -164,14 +176,20 @@ function vueJour() {
   const plat = S.d.plats[plan.diner];
   const parts = partsDe(si)[ji];
   const coef = S.d.reglages.coef_global;
-  const aller = (d) => { const n = tous[pos + d]; if (n) { S.jour = n.j.date; rendu(); } };
+  const aller = (d) => { const n = tous[pos + d]; if (n) { S.jour = n.j.date; S.recette = false; rendu(); } };
   const demain = tous[pos + 1];
 
+  // Toucher le plat ouvre ou referme sa recette.
+  const bloc = plat && h("details", { class: "recette", open: S.recette, ontoggle: (e) => { S.recette = e.target.open; } },
+    h("summary", {}, `Recette et quantités pour ${nb(parts.total * coef, 1)} parts`),
+    h("p", { class: "petit" }, `${parts.detail} · ×${nb(coef, 2)} (réglage des portions)`),
+    recette(plat, parts, coef));
   const carteDiner = h("section", { class: `carte hero ${j.contrainte}` },
-    h("div", { class: "haut" },
-      h("div", { class: "bulle", "aria-hidden": "true" }, icone(plat)),
-      h("div", {}, h("div", { class: "etiquette" }, "Ce soir"),
-        plat ? h("p", { class: "plat" }, plat.nom) : h("p", { class: "vide" }, "Pas encore prévu"))),
+    h(plat ? "button" : "div", { class: plat ? "haut voir-recette" : "haut", type: plat && "button", onclick: plat && (() => { bloc.open = !bloc.open; }) },
+      h("span", { class: "bulle", "aria-hidden": "true" }, icone(plat)),
+      h("span", {}, h("span", { class: "etiquette" }, "Ce soir"),
+        plat ? h("span", { class: "plat" }, plat.nom) : h("span", { class: "vide" }, "Pas encore prévu"),
+        plat && h("span", { class: "invite" }, "📖 Voir la recette"))),
     h("div", { class: "puces" },
       h("span", { class: "puce" }, `👩‍🍳 ${j.cuisinier}`),
       plat && h("span", { class: "puce" }, `⏱ ${plat.temps} min`),
@@ -181,12 +199,7 @@ function vueJour() {
     plan.problemes.length > 0 && h("p", { class: "alerte" }, "⚠️ " + plan.problemes.join(" ; ")),
     j.pourquoi && h("p", { class: "dit" }, "💬 " + j.pourquoi),
     h("ul", { class: "raisons" }, j.raisons.map((r) => h("li", {}, r))),
-    plat && h("details", {},
-      h("summary", {}, `Quantités pour ${nb(parts.total * coef, 1)} parts`),
-      h("p", { class: "petit" }, `${parts.detail} · ×${nb(coef, 2)} (réglage des portions)`),
-      h("ul", {}, plat.ingredients.filter((i) => !i.placard || i.qte != null).map((i) =>
-        h("li", {}, `${i.nom} : ${formate(quantite(i, parts.total, coef), i.u)}${i.placard ? " (placard)" : ""}`))),
-      h("ol", {}, plat.etapes.map((e) => h("li", {}, e)))),
+    bloc,
     S.role === "nico" && plat && h("div", { class: "actions" },
       h("div", { class: "titre" }, "Les portions, c'était…"),
       [["Trop", "😮‍💨"], ["Juste", "👌"], ["Pas assez", "🍽️"]].map(([t, e]) => h("a", { class: "bouton", target: "_blank", rel: "noopener",
@@ -241,7 +254,7 @@ function vueJour() {
     const items = [];
     if (pd) {
       const surg = pd.ingredients.filter((i) => i.rayon === "Surgelés" && /saumon|cabillaud|colin|poulet|bœuf|viande/i.test(i.nom));
-      if (surg.length) items.push(`Sortir du congélateur ce soir : ${surg.map((i) => i.nom).join(", ")}`);
+      if (surg.length) items.push(`Passer ce soir du congélateur au frigo : ${surg.map((i) => i.nom).join(", ")}`);
       if (demain.j.contrainte !== "libre" && pd.avance && !pd.simple) items.push(`À préparer d'avance pour demain (${demain.j.jour}) : ${pd.nom}`);
     }
     if (items.length) rappel = h("section", { class: "carte rappel" }, titre("🔔", "Pour demain"), h("ul", {}, items.map((t) => h("li", {}, t))));
@@ -333,7 +346,7 @@ function vueSemaine() {
       const p = plan[k];
       const plat = S.d.plats[p.diner];
       const src = j.sport.source === "prévu" ? "prévu" : j.sport.source.startsWith("réalisé") ? "réalisé" : "sans séance";
-      return h("li", { class: j.date === aujourdhuiIso() ? "auj" : "", onclick: () => { S.jour = j.date; S.vue = "auj"; rendu(); scrollTo(0, 0); } },
+      return h("li", { class: j.date === aujourdhuiIso() ? "auj" : "", onclick: () => { S.jour = j.date; S.vue = "auj"; S.recette = true; rendu(); scrollTo(0, 0); } },
         h("div", { class: "bulle", "aria-hidden": "true" }, icone(plat)),
         h("div", { class: "corps" },
           h("div", { class: "ligne1" }, h("b", {}, j.jour), puceContrainte(j.contrainte)),
@@ -399,10 +412,7 @@ function vueRecettes() {
     return h("details", { class: "carte" },
       h("summary", {}, `${icone(plat)} `, h("b", {}, j.jour), ` · ${plat.nom}`),
       h("p", { class: "meta" }, `${plat.temps} min · ${plat.simple ? "simple" : plat.avance ? "se prépare d'avance" : "à faire le soir"} · ${nb(parts[k].total * coef, 1)} parts`),
-      plat.nutrition && h("p", { class: "petit" }, `Une part d'adulte : ${plat.nutrition.kcal} kcal avant réglage · P ${plat.nutrition.p} g · G ${plat.nutrition.g} g · L ${plat.nutrition.l} g (Ciqual 2025)`),
-      h("ul", {}, plat.ingredients.map((ing) => h("li", {}, ing.qte == null ? `${ing.nom} (placard)`
-        : `${ing.nom} : ${formate(quantite(ing, parts[k].total, coef), ing.u)}${ing.placard ? " (placard)" : ""}`))),
-      h("ol", {}, plat.etapes.map((e) => h("li", {}, e))));
+      recette(plat, parts[k], coef));
   }));
 }
 

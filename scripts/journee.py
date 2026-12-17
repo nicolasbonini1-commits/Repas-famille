@@ -123,6 +123,9 @@ def construire(cfg, ag):
         evts = [e for e in ag.get("evenements", []) if e["date"] == iso]
         raisons = []
         club = wd in cfg["manon"]["club"]["jours"] and poste not in cfg["manon"]["club"]["sauf_si_nico"]
+        # Activité d'un enfant : seulement ses jours à elle (pas tous les soirs de club), jamais en vacances scolaires
+        act = cfg["activite_enfant_soir"]
+        activite = f"{act['libelle']} {act['debut']}–{act['fin']}" if wd in act["jours"] and not vac else None
         # Qui cuisine et avec quelle contrainte
         if poste == "J2" or (poste and wd >= 5):
             cuisinier, contrainte = "Manon", "simple"
@@ -138,11 +141,10 @@ def construire(cfg, ag):
                 raisons.append("Nico off : possible de cuisiner l'après-midi (8h45–16h15), pas obligatoire")
         if club:
             contrainte = "avance_ou_simple" if contrainte == "libre" else contrainte
-            cl, act = cfg["manon"]["club"], cfg["activite_enfant_soir"]
-            raisons.append(f"{cfg['manon']['nom']} au club {cl['debut']}–{cl['fin']}, {act['libelle']} {act['debut']}–{act['fin']} : plat préparé ou simple")
-        elif wd in cfg["activite_enfant_soir"]["jours"] and not vac:
-            act = cfg["activite_enfant_soir"]
-            raisons.append(f"{act['libelle']} {act['debut']}–{act['fin']}")
+            cl = cfg["manon"]["club"]
+            raisons.append(f"{cfg['manon']['nom']} au club {cl['debut']}–{cl['fin']}" + (f", {activite}" if activite else "") + " : plat préparé ou simple")
+        elif activite:
+            raisons.append(activite)
         for e in evts:
             if e.get("debut") and hm(e["debut"]) < hm("20:00") and hm(e.get("fin", e["debut"])) > hm("17:30"):
                 if contrainte == "libre":

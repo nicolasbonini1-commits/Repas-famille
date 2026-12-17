@@ -73,6 +73,12 @@ nav button:active { transform: scale(.94); }
   background: var(--carte); box-shadow: var(--ombre); }
 .hero .etiquette { font-size: .78rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--doux); }
 .hero .plat { font-size: 1.3rem; font-weight: 800; line-height: 1.2; margin: 2px 0 0; }
+/* Toucher le plat ouvre sa recette */
+.voir-recette { width: 100%; border: 0; background: none; color: inherit; text-align: left; padding: 0; cursor: pointer; border-radius: 18px; }
+.voir-recette:active { transform: scale(.98); }
+.hero .haut .etiquette, .hero .haut .plat, .hero .haut .vide { display: block; }
+.invite { display: block; margin-top: 4px; font-size: .85rem; font-weight: 700; color: var(--bleu); }
+.anciennes { margin: 10px 0 4px; }
 .puces { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 4px; }
 .puce { display: inline-flex; align-items: center; gap: 4px; padding: 5px 11px; border-radius: 999px; font-size: .85rem; font-weight: 700;
   background: var(--bleu-clair); color: var(--texte); }

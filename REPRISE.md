@@ -31,6 +31,12 @@ Dans `prive/famille.json` (chiffré dans `data/prive.enc.json`) et dans la mémo
 
 ## Modifier l'appli
 Branche d'essai, test dans Chrome en format téléphone, changer `CACHE` dans `sw.js`, accord de Nico avant `main`.
+- Essais automatiques avec une famille **fictive** (aucune donnée réelle, aucun code) : `python3 essais/essai_appli.py <dossier_captures>` (Playwright + Chromium). Ne jamais y mettre de vrais horaires.
+
+### Branche `essai-corrections-17dec` (17/12/2026, pas sur `main`, attend l'accord de Nico)
+- `journee.py` : l'activité d'un enfant n'apparaît que ses jours à elle (avant : tous les soirs de club) et jamais en vacances scolaires. Ce texte est calculé à la construction : il faut **corriger les jours dans `prive/famille.json` (`activite_enfant_soir.jours`, lundi = 0) puis relancer `construire.py`** sur le PC pour que le téléphone change.
+- `app.js` : alerte si les données ont plus de 7 jours ou datent d'avant la préparation de la semaine (plus de 2 jours avant le lundi) ; toucher le plat ouvre sa recette, aussi depuis « Semaine » ; rappel « du congélateur au frigo ».
+- Essais : 14/25 avant, 26/26 après ; 21 000 journées fictives : seul le texte de l'activité affichée à tort change.
 
 ## À faire
 - Plan sport de la semaine : rituel du dimanche pour l'instant ; à réévaluer (vendredi ou samedi), car le menu et les courses ont besoin du plan avant.

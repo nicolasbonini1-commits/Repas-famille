@@ -5,6 +5,17 @@ const JOUR_MS = 86400000;
 export const ecart = (a, b) => Math.round((new Date(a) - new Date(b)) / JOUR_MS); // a − b en jours
 export const ajoute = (iso, n) => new Date(new Date(iso).getTime() + n * JOUR_MS).toISOString().slice(0, 10);
 
+// Données trop vieilles pour la semaine affichée : plus de 7 jours, ou faites plus de 2 jours avant le lundi
+// de cette semaine (donc avant la préparation du week-end : séances, gardes et menus ont pu changer).
+// maj = « AAAA-MM-JJ HH:MM ». Renvoie l'âge en jours, ou null si les données sont récentes.
+export function ageSiAnciennes(maj, aujourdhui) {
+  const jour = String(maj || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(jour)) return null;
+  const age = ecart(aujourdhui, jour);
+  const lundi = ajoute(aujourdhui, -((new Date(aujourdhui).getUTCDay() + 6) % 7));
+  return age > 7 || jour < ajoute(lundi, -2) ? age : null;
+}
+
 const LIB_CONTRAINTE = { simple: "plat simple", avance_ou_simple: "prêt d'avance ou simple", libre: "temps libre" };
 export const libelleContrainte = (c) => LIB_CONTRAINTE[c] || c;
 
