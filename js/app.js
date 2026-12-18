@@ -502,7 +502,8 @@ function vuePlus() {
       titre("☀️", "Ton midi"),
       j.nico_poste ? h("p", { class: "petit" }, `Garde ${j.nico_poste} : c'est la gamelle (voir « Jour »).`)
         : m ? [h("p", { class: "petit" }, m.prevu ? "Prévu par Claude, ingrédients dans les courses." : "Idée rapide avec le placard, en plus du dîner (rien à acheter)."),
-            unPlat(m.id, 1, "Quantités pour toi seul (1 part d'adulte, avant ta portion du jour).")]
+            (() => { const c = coefNico(j.besoins?.kcal, S.d.plats[m.id], S.d.reglages);
+              return unPlat(m.id, c, `Quantités pour toi seul, à ta faim du jour (portion ×${nb(c, 1)}).`); })()]
           : h("p", { class: "info" }, "Pas encore d'idée rapide enregistrée : Claude en ajoutera à la prochaine mise à jour.")),
     h("section", { class: "carte secours" },
       titre("🆘", "Plats de secours"),

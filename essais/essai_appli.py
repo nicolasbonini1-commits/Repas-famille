@@ -129,6 +129,8 @@ with sync_playwright() as p:
     verifie("Plus : midi suggéré un jour sans garde, différent des plats de secours",
             "Idée rapide" in mid and not any(x.split("·")[0].strip()[2:] in mid for x in sec), mid)
     pg.locator(".carte.midi-sugg summary").click()
+    mid = pg.locator(".carte.midi-sugg").inner_text()
+    verifie("Plus : midi à la portion du jour, sans « 1 part d'adulte »", "à ta faim du jour (portion ×" in mid and "1 part d'adulte" not in mid, mid)
     capture(pg, "6-plus", full_page=True)
     p2 = ouvrir("2027-03-05")
     p2.locator("nav button", has_text="Plus").click()

@@ -144,7 +144,8 @@ def construire(cfg, ag):
             cl = cfg["manon"]["club"]
             raisons.append(f"{cfg['manon']['nom']} au club {cl['debut']}–{cl['fin']}" + (f", {activite}" if activite else "") + " : plat préparé ou simple")
         elif activite:
-            raisons.append(activite)
+            contrainte = "avance_ou_simple" if contrainte == "libre" else contrainte
+            raisons.append(f"{activite} : soirée serrée, plat préparé ou simple")
         for e in evts:
             if e.get("debut") and hm(e["debut"]) < hm("20:00") and hm(e.get("fin", e["debut"])) > hm("17:30"):
                 if contrainte == "libre":
