@@ -10,7 +10,7 @@ Appli téléphone (Chrome, GitHub Pages) des repas de la famille : menus du jour
 - Ouvrir l'appli la première fois : `https://nicolasbonini1-commits.github.io/Repas-famille/#code=<code>` (ajouter `&nico` sur le téléphone de Nico pour les boutons d'admin). Le code reste dans le téléphone, l'adresse est nettoyée.
 
 ## Mettre à jour (Claude)
-1. `python3 scripts/construire.py restaurer` si `prive/` est vide (nouvelle machine, session cloud).
+1. `python3 scripts/construire.py restaurer` si `prive/` est vide (nouvelle machine, session cloud). **`restaurer` n'efface pas les fichiers périmés** : sortir d'abord l'ancien `prive/` du dépôt (le déplacer hors du dossier, ex. `~/Claude/prive-repas-ancien-AAAA-MM-JJ`), ne jamais le renommer sur place (le `.gitignore` ne masque que `prive/` : un `prive-ancien/` serait visible pour git et risquerait d'être publié).
 2. Lire les agendas (lecture seule, **jamais d'écriture**, sauf l'agenda « Repas » : voir 3 bis) et Strava (`start_date_local`) → écrire `prive/agenda-AAAA-Sxx.json` (format en tête de `scripts/journee.py`). Semaines ISO : 2026 a une semaine 53 (28/12/2026 → 03/01/2027), puis 2027-S01 commence le 04/01/2027.
 2 bis. Copier le tableau **Poids** du carnet d'entraînement (doc Claude « Carnet d'entraînement – UTA 2027 ») dans `prive/poids.json` : `[{"date": "AAAA-MM-JJ", "kg": 70.0}, …]`. `construire.py` prend la moyenne des 14 derniers jours (≥ 3 pesées) et affiche le recalage toutes les 2 semaines : on en parle avec Nico avant de changer un réglage.
 3. Écrire ou ajuster `prive/menu-AAAA-Sxx.json` (plats de `prive/plats.json`), statut `proposition` puis `validé` après accord de Nico.
