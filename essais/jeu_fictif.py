@@ -51,6 +51,13 @@ PLATS = {
     "pates_thon": {"nom": "Pâtes au thon", "type": "poisson", "temps": 15, "simple": True, "avance": False, "se_garde": True,
                    "conservation_j": 3, "ingredients": [ing("Pâtes", 80, "g", "Épicerie", True), ing("Thon au naturel", 50, "g", "Épicerie", True)],
                    "etapes": ["Cuire les pâtes.", "Ajouter le thon émietté."]},
+    "riz_poischiches": {"nom": "Riz aux pois chiches et tomate", "type": "vegetarien", "temps": 20, "simple": True, "avance": False, "se_garde": True,
+                        "conservation_j": 3, "ingredients": [ing("Riz basmati", 70, "g", "Épicerie", True), ing("Pois chiches (boîte)", 80, "g", "Épicerie", True),
+                                                             ing("Tomates concassées", 100, "g", "Épicerie", True)],
+                        "etapes": ["Cuire le riz.", "Chauffer pois chiches et tomate, mélanger."]},
+    "lentilles_corail": {"nom": "Dahl express de lentilles corail", "type": "vegetarien", "temps": 20, "simple": True, "avance": False, "se_garde": True,
+                         "conservation_j": 3, "ingredients": [ing("Lentilles corail", 70, "g", "Épicerie", True), ing("Lait de coco", 50, "ml", "Épicerie", True)],
+                         "etapes": ["Cuire les lentilles 15 min.", "Ajouter le lait de coco."]},
 }
 
 SPORT = {"2027-03-02": {"type": "EF", "seance": "EF 1 h", "course_km": 10, "dplus": 100, "course_min": 60},

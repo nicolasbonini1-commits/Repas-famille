@@ -205,3 +205,17 @@ details[open] summary::before { content: "▾ "; }
 .habituels { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .habituels .puce { padding-right: 4px; }
 .carte.secours details { border-top: 1px solid var(--ligne); }
+/* Énergie dépliable (Jour) */
+details.energie > summary { list-style: none; }
+details.energie > summary::-webkit-details-marker { display: none; }
+details.energie[open] .fleche { transform: rotate(90deg); }
+.resume-energie .fleche { transition: transform .2s; }
+/* Note du plat */
+.note .qui { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.note .qui .puce { border: 0; cursor: pointer; }
+.note .qui .puce.actif { background: var(--bleu); color: #fff; }
+.notes10 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.notes10 button { height: 46px; border: 0; border-radius: 14px; font-weight: 900; font-size: 1.05rem; background: var(--bleu-clair); color: var(--texte); cursor: pointer; }
+.notes10 button.actif { background: linear-gradient(135deg, var(--bleu), var(--vert)); color: #fff; }
+details.energie > summary::before { content: none; }
+details.energie > summary { padding: 16px 18px; font-weight: 400; }

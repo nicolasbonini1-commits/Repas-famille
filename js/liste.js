@@ -4,7 +4,7 @@
 // Sans adresse, ou hors réseau, la liste marche sur le téléphone seul ; les changements faits hors réseau
 // sont renvoyés au prochain chargement.
 
-const VIDE = () => ({ ajouts: [], habituels: [] });
+const VIDE = () => ({ ajouts: [], habituels: [], notes: [] });
 const lire = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const ecrire = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 const propre = (t) => String(t || "").trim().replace(/\s+/g, " ").replace(/^./, (c) => c.toUpperCase()).slice(0, 60);
@@ -23,6 +23,10 @@ export function appliquer(s, op) {
   if (op.type === "hab_tout") s.habituels.forEach((h, i) => {
     if (!s.ajouts.some((a) => !a.fait && meme(a.nom, h))) s.ajouts.push({ id: `${op.id}-${i}`, nom: h, fait: false, par: op.par || "" });
   });
+  if (op.type === "note") {
+    s.notes = (s.notes || []).filter((n) => !(n[0] === op.date && n[1] === op.plat && n[2] === op.qui));
+    s.notes.push([op.date, op.plat, op.qui, Number(op.note)]);
+  }
   s.ajouts = s.ajouts.slice(-150);
   s.habituels = s.habituels.slice(0, 80);
   return s;

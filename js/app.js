@@ -237,12 +237,15 @@ function vueJour() {
     j.midi_plat && S.d.plats[j.midi_plat] && h("p", { class: "plat" },
       `${S.d.plats[j.midi_plat].nom} (${nb(partsMidi(j, S.d.plats[j.midi_plat], S.d.reglages) * coef, 1)} parts)`));
 
-  // Résumé de l'énergie de Nico : le détail est dans « Plus ».
-  const energie = h("button", { class: "carte resume-energie", type: "button", onclick: () => { S.vue = "plus"; rendu(); scrollTo(0, 0); } },
-    h("span", { class: "ico", "aria-hidden": "true" }, "🏃"),
-    h("span", {}, h("b", {}, `Nico : ${nb(j.besoins.kcal)} kcal`), ` · portion ×${nb(parts.coef, 1)}`,
-      h("span", { class: "petit bloc" }, `${j.sport.texte === "—" ? "pas de séance" : j.sport.texte}${j.nico_poste ? " · garde " + j.nico_poste : ""}`)),
-    h("span", { class: "fleche", "aria-hidden": "true" }, "›"));
+  // Énergie de Nico : une ligne, le détail se déplie sur place.
+  const energie = h("details", { class: "energie" },
+    h("summary", { class: "carte resume-energie" },
+      h("span", { class: "ico", "aria-hidden": "true" }, "🏃"),
+      h("span", {}, h("b", {}, `Nico : ${nb(j.besoins.kcal)} kcal`), ` · portion ×${nb(parts.coef, 1)}`,
+        h("span", { class: "petit bloc" }, `${j.sport.texte === "—" ? "pas de séance" : j.sport.texte}${j.nico_poste ? " · garde " + j.nico_poste : ""}`)),
+      h("span", { class: "fleche", "aria-hidden": "true" }, "›")),
+    carteEnergie(j, si, plat, parts),
+    carteCompleter(j, plat, parts, tous[pos - 1]));
 
 
   let rappel = null;
@@ -257,7 +260,7 @@ function vueJour() {
     if (items.length) rappel = h("section", { class: "carte rappel" }, titre("🔔", "Pour demain"), h("ul", {}, items.map((t) => h("li", {}, t))));
   }
 
-  return h("div", {}, navJour(tous, pos), carteDiner, rappel, gam, midi, energie);
+  return h("div", {}, navJour(tous, pos), carteDiner, plat && carteNote(j, plan.diner, plat), rappel, gam, midi, energie);
 }
 
 // Carte « L'énergie de Nico » (onglet « Plus »).
@@ -464,26 +467,69 @@ function vueCourses() {
 function platsSecours() {
   const ids = S.d.reglages.secours?.length ? S.d.reglages.secours
     : Object.keys(S.d.plats).filter((k) => S.d.plats[k].ingredients.every((i) => i.placard || i.qte == null));
-  return ids.map((k) => S.d.plats[k]).filter(Boolean).sort((a, b) => a.temps - b.temps);
+  return ids.filter((k) => S.d.plats[k]);
 }
 
-// Onglet « Plus » : le détail de l'énergie de Nico et un plat de secours en cas d'imprévu.
+// Choix stable pour un jour donné (le même à chaque ouverture, différent d'un jour à l'autre).
+const tirage = (date, n) => [...date].reduce((t, c) => t * 31 + c.charCodeAt(0), 7) % n;
+
+// Midi de Nico un jour sans garde : celui prévu par Claude (courses comprises), sinon un plat rapide du placard,
+// différent du dîner, des dîners de la veille et du lendemain et des plats de secours affichés.
+function midiSuggere(tous, pos, plan, secours) {
+  const { j } = tous[pos];
+  if (j.midi_plat && S.d.plats[j.midi_plat]) return { id: j.midi_plat, prevu: true };
+  const voisins = [-1, 1].map((d) => tous[pos + d]).filter(Boolean).map((x) => planDe(x.si)[x.ji].diner);
+  const exclus = new Set([plan.diner, ...voisins, ...secours]);
+  const rapides = Object.keys(S.d.plats).filter((k) => !exclus.has(k) && S.d.plats[k].temps <= 20
+    && S.d.plats[k].ingredients.every((i) => i.placard || i.qte == null));
+  return rapides.length ? { id: rapides[tirage(j.date, rapides.length)], prevu: false } : null;
+}
+
+// Onglet « Plus » : le midi suggéré (jour sans garde) et deux plats de secours.
 function vuePlus() {
-  const { tous, pos, j, si, plat, parts } = jourChoisi();
+  const { tous, pos, j, plan, parts } = jourChoisi();
   const coef = S.d.reglages.coef_global;
-  const secours = platsSecours();
+  const tousSecours = platsSecours();
+  const debut = tousSecours.length > 2 ? tirage(j.date, tousSecours.length) : 0;
+  const secours = [0, 1].map((i) => tousSecours[(debut + i) % tousSecours.length]).filter((v, i, t) => v && t.indexOf(v) === i);
+  const unPlat = (id, nbParts, texte) => { const p = S.d.plats[id]; return h("details", {},
+    h("summary", {}, `${icone(p)} ${p.nom} · ${p.temps} min`),
+    h("p", { class: "petit" }, texte),
+    recette(p, { ...parts, total: nbParts }, coef)); };
+  const m = !j.nico_poste && midiSuggere(tous, pos, plan, secours);
   return h("div", {}, navJour(tous, pos),
-    carteEnergie(j, si, plat, parts),
-    carteCompleter(j, plat, parts, tous[pos - 1]),
+    h("section", { class: "carte midi-sugg" },
+      titre("☀️", "Ton midi"),
+      j.nico_poste ? h("p", { class: "petit" }, `Garde ${j.nico_poste} : c'est la gamelle (voir « Jour »).`)
+        : m ? [h("p", { class: "petit" }, m.prevu ? "Prévu par Claude, ingrédients dans les courses." : "Idée rapide avec le placard, en plus du dîner (rien à acheter)."),
+            unPlat(m.id, 1, "Quantités pour toi seul (1 part d'adulte, avant ta portion du jour).")]
+          : h("p", { class: "info" }, "Pas encore d'idée rapide enregistrée : Claude en ajoutera à la prochaine mise à jour.")),
     h("section", { class: "carte secours" },
-      titre("🆘", "Plat de secours"),
+      titre("🆘", "Plats de secours"),
       h("p", { class: "petit" }, "Imprévu, courses pas faites, plat raté : ces plats se font avec le placard."),
-      secours.length
-        ? secours.map((p) => h("details", {},
-          h("summary", {}, `${icone(p)} ${p.nom} · ${p.temps} min`),
-          h("p", { class: "petit" }, `Quantités pour ${nb(parts.total * coef, 1)} parts (le dîner de ce jour)`),
-          recette(p, parts, coef)))
+      secours.length ? secours.map((id) => unPlat(id, parts.total, `Quantités pour ${nb(parts.total * coef, 1)} parts (le dîner de ce jour).`))
         : h("p", { class: "info" }, "Aucun plat 100 % placard enregistré pour l'instant : Claude en ajoutera à la prochaine mise à jour.")));
+}
+
+// Note du dîner sur 10, par personne : la base des goûts de la famille, relue par Claude pour choisir les plats.
+function carteNote(j, platId, plat) {
+  const gens = ["Nico", "Manon", ...S.d.reglages.enfants.map((e) => e.nom)];
+  S.noteQui = gens.includes(S.noteQui) ? S.noteQui : (S.role === "nico" ? "Nico" : "Manon");
+  const notes = Liste.etat().notes || [];
+  const duPlat = notes.filter((n) => n[1] === platId);
+  const ici = (qui) => notes.find((n) => n[0] === j.date && n[1] === platId && n[2] === qui)?.[3];
+  const moy = duPlat.length ? duPlat.reduce((t, n) => t + n[3], 0) / duPlat.length : null;
+  const futur = j.date > aujourdhuiIso();
+  return h("section", { class: "carte note" },
+    titre("⭐", "Votre note du plat"),
+    futur ? h("p", { class: "petit" }, "Se note le jour même, après le repas.") : [
+      h("div", { class: "qui" }, gens.map((g) => h("button", { type: "button", class: "puce" + (g === S.noteQui ? " actif" : ""),
+        onclick: () => { S.noteQui = g; rendu(); } }, ici(g) ? `${g} · ${ici(g)}` : g))),
+      h("div", { class: "notes10" }, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => h("button", { type: "button",
+        class: n === ici(S.noteQui) ? "actif" : "", "aria-label": `${S.noteQui} : ${n} sur 10`,
+        onclick: () => { Liste.faire({ type: "note", date: j.date, plat: platId, nom: plat.nom, qui: S.noteQui, note: n }); rendu(); } }, String(n))))],
+    h("p", { class: "petit" }, moy == null ? "Pas encore noté." : `${plat.nom} : ${nb(moy, Number.isInteger(moy) ? 0 : 1)}/10 en moyenne (${duPlat.length} note${duPlat.length > 1 ? "s" : ""}).`,
+      Liste.partagee() ? "" : " Notes gardées sur ce téléphone seulement (liste partagée pas encore réglée)."));
 }
 
 lireAdresse();
