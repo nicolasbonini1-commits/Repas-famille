@@ -47,6 +47,10 @@ PLATS = {
                          "conservation_j": 30, "ingredients": [ing("Haricots verts (surgelés)", 250, "g", "Surgelés"),
                                                                ing("Tomates concassées", 100, "g", "Épicerie")],
                          "etapes": ["Monter le gratin.", "Four 30 min."]},
+    # Plat 100 % placard (jamais au menu) : sert de plat de secours.
+    "pates_thon": {"nom": "Pâtes au thon", "type": "poisson", "temps": 15, "simple": True, "avance": False, "se_garde": True,
+                   "conservation_j": 3, "ingredients": [ing("Pâtes", 80, "g", "Épicerie", True), ing("Thon au naturel", 50, "g", "Épicerie", True)],
+                   "etapes": ["Cuire les pâtes.", "Ajouter le thon émietté."]},
 }
 
 SPORT = {"2027-03-02": {"type": "EF", "seance": "EF 1 h", "course_km": 10, "dplus": 100, "course_min": 60},

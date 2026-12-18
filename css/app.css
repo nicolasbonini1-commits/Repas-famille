@@ -187,3 +187,21 @@ details[open] summary::before { content: "▾ "; }
 .carte.completer .bilan li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--ligne); font-size: .92rem; }
 .carte.completer .bilan li:first-child b { color: var(--texte); }
 .carte.completer .bilan b { white-space: nowrap; }
+/* Résumé de l'énergie (Jour) */
+.resume-energie { width: 100%; display: flex; align-items: center; gap: 12px; border: 0; text-align: left; color: var(--texte); font-size: .95rem; cursor: pointer; }
+.resume-energie .ico { width: 40px; height: 40px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 20px; background: var(--vert-clair); }
+.resume-energie > span:nth-child(2) { flex: 1; }
+.resume-energie .fleche { font-size: 1.6rem; color: var(--bleu); font-weight: 900; }
+.bloc { display: block; }
+/* Ajouts à la liste */
+.saisie { display: flex; gap: 10px; align-items: center; }
+.saisie input, .ajouts details input { flex: 1; width: 100%; padding: 12px 16px; border-radius: 999px; border: 2px solid var(--ligne); background: var(--fond); color: var(--texte); }
+.ajouts details input { margin-top: 8px; }
+.micro { width: 56px; height: 56px; flex: none; border: 0; border-radius: 50%; font-size: 26px; color: #fff;
+  background: linear-gradient(135deg, var(--bleu), var(--vert)); box-shadow: 0 6px 16px rgba(31, 165, 224, .35); }
+.micro.ecoute { animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { transform: scale(1.12); } }
+.mini { border: 0; background: none; color: var(--doux); font-size: .95rem; padding: 4px 6px; cursor: pointer; }
+.habituels { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.habituels .puce { padding-right: 4px; }
+.carte.secours details { border-top: 1px solid var(--ligne); }

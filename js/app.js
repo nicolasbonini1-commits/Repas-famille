@@ -1,4 +1,5 @@
 import { dechiffre } from "./crypto.js";
+import { Liste, dicteeDispo, dicter, decouper } from "./liste.js";
 import { planifier, listeCourses, quantite, formate, partsMidi, partsSemaine, coefNico, aCompleter, libelleContrainte, ajoute, ageSiAnciennes } from "./planif.js";
 
 const DEPOT = "nicolasbonini1-commits/Repas-famille";
@@ -34,6 +35,7 @@ function lireAdresse() {
   if (hash.has("code")) { LS.set("code", hash.get("code").trim()); change = true; }
   if (hash.has("nico")) { LS.set("role", "nico"); change = true; }
   if (hash.has("manon")) { LS.set("role", "manon"); change = true; }
+  if (hash.has("liste")) { LS.set("liste_url", hash.get("liste").trim()); change = true; }
   if (change) history.replaceState(null, "", location.pathname + location.search);
   S.role = LS.get("role", "manon");
 }
@@ -68,6 +70,7 @@ async function charger() {
   S.sem = S.sem ?? (idx >= 0 ? idx : S.d.semaines.length - 1);
   S.jour = S.jour ?? (idx >= 0 ? auj : S.d.semaines[S.sem].jours[0].date);
   rendu();
+  if (await Liste.synchroniser() && S.vue === "courses") rendu();
 }
 
 function ecranCode(msg) {
@@ -122,7 +125,8 @@ function alerteAnciennes() {
 
 function rendu() {
   LS.set("vue", S.vue);
-  const vues = { auj: vueJour, sem: vueSemaine, courses: vueCourses, recettes: vueRecettes };
+  if (S.vue === "recettes") S.vue = "plus"; // ancien onglet
+  const vues = { auj: vueJour, sem: vueSemaine, courses: vueCourses, plus: vuePlus };
   const contenu = (vues[S.vue] || vueJour)();
   const onglet = (id, ico, txt) => h("button", { class: S.vue === id ? "actif" : "", onclick: () => { S.vue = id; rendu(); scrollTo(0, 0); } },
     h("span", { class: "ico", "aria-hidden": "true" }, ico), txt);
@@ -133,7 +137,7 @@ function rendu() {
       h("div", { class: "titres" }, h("h1", {}, `${salut} ${S.role === "nico" ? "Nico" : "Manon"} 👋`),
         h("div", { class: "role" }, S.role === "nico" ? "Les repas de la famille · tu peux tout régler" : "Les repas de la famille"))),
     h("main", {}, alerteAnciennes(), contenu),
-    h("nav", {}, onglet("auj", "🍽️", "Jour"), onglet("sem", "📅", "Semaine"), onglet("courses", "🛒", "Courses"), onglet("recettes", "📖", "Recettes")),
+    h("nav", {}, onglet("auj", "🍽️", "Jour"), onglet("sem", "📅", "Semaine"), onglet("courses", "🛒", "Courses"), onglet("plus", "✨", "Plus")),
     h("footer", {}, `Mis à jour le ${S.d.maj} · prix ${S.d.reglages.prix_source}`));
 }
 
@@ -164,19 +168,30 @@ const recette = (plat, parts, coef) => [
   h("ol", {}, plat.etapes.map((e) => h("li", {}, e)))];
 const perso = (nom) => h("span", { class: `perso ${nom.toLowerCase()}` }, h("i", { "aria-hidden": "true" }, nom[0]), nom);
 
-function vueJour() {
-  const auj = aujourdhuiIso();
-  const semaines = S.d.semaines;
-  const tous = semaines.flatMap((s, si) => s.jours.map((j, ji) => ({ j, si, ji })));
+// Le jour choisi (le même dans « Jour » et dans « Plus »).
+function jourChoisi() {
+  const tous = S.d.semaines.flatMap((s, si) => s.jours.map((j, ji) => ({ j, si, ji })));
   let pos = tous.findIndex((x) => x.j.date === S.jour);
   if (pos < 0) pos = 0;
   const { j, si, ji } = tous[pos];
   S.sem = si;
   const plan = planDe(si)[ji];
-  const plat = S.d.plats[plan.diner];
-  const parts = partsDe(si)[ji];
-  const coef = S.d.reglages.coef_global;
+  return { tous, pos, j, si, ji, plan, plat: S.d.plats[plan.diner], parts: partsDe(si)[ji] };
+}
+
+function navJour(tous, pos) {
+  const j = tous[pos].j;
   const aller = (d) => { const n = tous[pos + d]; if (n) { S.jour = n.j.date; S.recette = false; rendu(); } };
+  return h("div", { class: "navjour" },
+    h("button", { onclick: () => aller(-1), disabled: pos === 0, "aria-label": "Jour précédent" }, "‹"),
+    h("div", {}, h("span", { class: "jour" }, nomJour(j.date)), j.date === aujourdhuiIso() ? h("span", { class: "badge" }, "aujourd'hui") : null,
+      h("div", { class: "petit" }, [j.nico_poste && `Nico ${j.nico_poste}`, j.manon_travail && `Manon ${j.manon_travail}`, j.vacances, ...j.evenements].filter(Boolean).join(" · ") || "—")),
+    h("button", { onclick: () => aller(1), disabled: pos === tous.length - 1, "aria-label": "Jour suivant" }, "›"));
+}
+
+function vueJour() {
+  const { tous, pos, j, si, ji, plan, plat, parts } = jourChoisi();
+  const coef = S.d.reglages.coef_global;
   const demain = tous[pos + 1];
 
   // Toucher le plat ouvre ou referme sa recette.
@@ -222,10 +237,35 @@ function vueJour() {
     j.midi_plat && S.d.plats[j.midi_plat] && h("p", { class: "plat" },
       `${S.d.plats[j.midi_plat].nom} (${nb(partsMidi(j, S.d.plats[j.midi_plat], S.d.reglages) * coef, 1)} parts)`));
 
+  // Résumé de l'énergie de Nico : le détail est dans « Plus ».
+  const energie = h("button", { class: "carte resume-energie", type: "button", onclick: () => { S.vue = "plus"; rendu(); scrollTo(0, 0); } },
+    h("span", { class: "ico", "aria-hidden": "true" }, "🏃"),
+    h("span", {}, h("b", {}, `Nico : ${nb(j.besoins.kcal)} kcal`), ` · portion ×${nb(parts.coef, 1)}`,
+      h("span", { class: "petit bloc" }, `${j.sport.texte === "—" ? "pas de séance" : j.sport.texte}${j.nico_poste ? " · garde " + j.nico_poste : ""}`)),
+    h("span", { class: "fleche", "aria-hidden": "true" }, "›"));
+
+
+  let rappel = null;
+  if (demain) {
+    const pd = S.d.plats[planDe(demain.si)[demain.ji].diner];
+    const items = [];
+    if (pd) {
+      const surg = pd.ingredients.filter((i) => i.rayon === "Surgelés" && /saumon|cabillaud|colin|poulet|bœuf|viande/i.test(i.nom));
+      if (surg.length) items.push(`Passer ce soir du congélateur au frigo : ${surg.map((i) => i.nom).join(", ")}`);
+      if (demain.j.contrainte !== "libre" && pd.avance && !pd.simple) items.push(`À préparer d'avance pour demain (${demain.j.jour}) : ${pd.nom}`);
+    }
+    if (items.length) rappel = h("section", { class: "carte rappel" }, titre("🔔", "Pour demain"), h("ul", {}, items.map((t) => h("li", {}, t))));
+  }
+
+  return h("div", {}, navJour(tous, pos), carteDiner, rappel, gam, midi, energie);
+}
+
+// Carte « L'énergie de Nico » (onglet « Plus »).
+function carteEnergie(j, si, plat, parts) {
   const b = j.besoins;
   const kc = { g: b.g * 4, p: b.p * 4, l: b.l * 9 };
   const totKc = kc.g + kc.p + kc.l || 1;
-  const nico = h("section", { class: "carte" },
+  return h("section", { class: "carte" },
     titre("🏃", "L'énergie de Nico"),
     h("div", { class: "kcal" }, nb(b.kcal), h("small", {}, " kcal")),
     h("div", { class: "barres", role: "img", "aria-label": `glucides ${b.g} g, protéines ${b.p} g, lipides ${b.l} g` },
@@ -246,27 +286,6 @@ function vueJour() {
       h("p", { class: "petit" }, `Portion : ${S.d.reglages.nico.note}`),
       h("p", { class: "petit" }, `Poids : ${nb(S.d.semaines[si].poids.kg, 1)} kg (${S.d.semaines[si].poids.source}). Confiance moyenne.`)));
 
-  const completer = carteCompleter(j, plat, parts, tous[pos - 1]);
-
-  let rappel = null;
-  if (demain) {
-    const pd = S.d.plats[planDe(demain.si)[demain.ji].diner];
-    const items = [];
-    if (pd) {
-      const surg = pd.ingredients.filter((i) => i.rayon === "Surgelés" && /saumon|cabillaud|colin|poulet|bœuf|viande/i.test(i.nom));
-      if (surg.length) items.push(`Passer ce soir du congélateur au frigo : ${surg.map((i) => i.nom).join(", ")}`);
-      if (demain.j.contrainte !== "libre" && pd.avance && !pd.simple) items.push(`À préparer d'avance pour demain (${demain.j.jour}) : ${pd.nom}`);
-    }
-    if (items.length) rappel = h("section", { class: "carte rappel" }, titre("🔔", "Pour demain"), h("ul", {}, items.map((t) => h("li", {}, t))));
-  }
-
-  return h("div", {},
-    h("div", { class: "navjour" },
-      h("button", { onclick: () => aller(-1), disabled: pos === 0, "aria-label": "Jour précédent" }, "‹"),
-      h("div", {}, h("span", { class: "jour" }, nomJour(j.date)), j.date === auj ? h("span", { class: "badge" }, "aujourd'hui") : null,
-        h("div", { class: "petit" }, [j.nico_poste && `Nico ${j.nico_poste}`, j.manon_travail && `Manon ${j.manon_travail}`, j.vacances, ...j.evenements].filter(Boolean).join(" · ") || "—")),
-      h("button", { onclick: () => aller(1), disabled: pos === tous.length - 1, "aria-label": "Jour suivant" }, "›")),
-    carteDiner, rappel, gam, midi, nico, completer);
 }
 
 // Ce que Nico mange à midi : sa gamelle (dîner d'hier, sa portion) ou le plat du midi ; sinon non compté.
@@ -364,6 +383,46 @@ function vueSemaine() {
 
 const RAYON = { "Fruits et légumes": "🥦", "Viande et poisson": "🥩", "Crèmerie": "🧀", "Surgelés": "🧊", "Épicerie": "🥫", "Boulangerie": "🥖" };
 
+// Ajouts à la liste (dictés ou tapés) et produits habituels : communs à Nico et Manon.
+function carteAjouts() {
+  const L = Liste.etat();
+  const qui = S.role === "nico" ? "Nico" : "Manon";
+  const ajouter = (texte) => { decouper(texte).forEach((nom) => Liste.faire({ type: "ajout", nom, par: qui })); rendu(); };
+  const champ = h("input", { type: "text", placeholder: "Ajouter un article…", "aria-label": "Article à ajouter", enterkeyhint: "done" });
+  champ.addEventListener("keydown", (e) => { if (e.key === "Enter" && champ.value.trim()) ajouter(champ.value); });
+  const etat = h("p", { class: "petit", role: "status" });
+  const micro = dicteeDispo() && h("button", { class: "micro", type: "button", "aria-label": "Dicter des articles", onclick: () => {
+    micro.classList.add("ecoute"); etat.textContent = "🎙️ J'écoute… (ex. « lait, 6 œufs et du papier toilette »)";
+    dicter((t) => { micro.classList.remove("ecoute"); ajouter(t); },
+      (err) => { micro.classList.remove("ecoute"); etat.textContent = err === "not-allowed" ? "Micro refusé : autorise-le dans Chrome." : "Pas compris, réessaie."; });
+  } }, "🎙️");
+  const nbAttente = Liste.enAttente();
+  const statut = !Liste.partagee() ? "📱 Sur ce téléphone seulement (liste partagée pas encore réglée)"
+    : nbAttente ? `⏳ ${nbAttente} changement(s) à envoyer dès le retour du réseau` : "🤝 Partagée avec " + (qui === "Nico" ? "Manon" : "Nico");
+  const ligne = (a) => h("li", { class: a.fait ? "coche" : "" },
+    h("span", { class: "case", "aria-hidden": "true", onclick: () => { Liste.faire({ type: "cocher", id: a.id }); rendu(); } }, a.fait ? "✓" : ""),
+    h("span", { class: "nom", onclick: () => { Liste.faire({ type: "cocher", id: a.id }); rendu(); } }, a.nom),
+    !L.habituels.some((x) => x.toLowerCase() === a.nom.toLowerCase()) && h("button", { class: "mini", type: "button", title: "Garder dans mes habituels",
+      "aria-label": `Garder ${a.nom} dans les habituels`, onclick: () => { Liste.faire({ type: "hab_ajout", nom: a.nom }); rendu(); } }, "⭐"),
+    h("button", { class: "mini", type: "button", "aria-label": `Retirer ${a.nom}`, onclick: () => { Liste.faire({ type: "retirer", id: a.id }); rendu(); } }, "✕"));
+  const champHab = h("input", { type: "text", placeholder: "Nouveau produit habituel…", "aria-label": "Produit habituel" });
+  champHab.addEventListener("keydown", (e) => { if (e.key === "Enter" && champHab.value.trim()) { decouper(champHab.value).forEach((nom) => Liste.faire({ type: "hab_ajout", nom })); rendu(); } });
+  return h("section", { class: "carte ajouts" },
+    titre("✍️", "En plus des menus"),
+    h("div", { class: "saisie" }, micro, champ),
+    etat,
+    L.ajouts.length ? h("ul", { class: "liste" }, L.ajouts.map(ligne)) : h("p", { class: "petit" }, "Rien pour l'instant : dicte ou tape (pain de mie, papier toilette…)."),
+    h("div", {},
+      L.habituels.length > 0 && h("button", { class: "bouton principal", type: "button", onclick: () => { Liste.faire({ type: "hab_tout", par: qui }); rendu(); } }, `⭐ Ajouter mes habituels (${L.habituels.length})`),
+      L.ajouts.some((a) => a.fait) && h("button", { class: "doux-btn", type: "button", onclick: () => { Liste.faire({ type: "vider_faits" }); rendu(); } }, "Retirer les cochés")),
+    h("details", {}, h("summary", {}, `Mes habituels (${L.habituels.length})`),
+      h("p", { class: "petit" }, "Achetés chaque semaine mais absents des menus : petit-déj, goûters… Un seul bouton les met dans la liste."),
+      h("div", { class: "habituels" }, L.habituels.map((x) => h("span", { class: "puce" }, x,
+        h("button", { class: "mini", type: "button", "aria-label": `Retirer ${x} des habituels`, onclick: () => { Liste.faire({ type: "hab_retirer", nom: x }); rendu(); } }, "✕")))),
+      champHab),
+    h("p", { class: "petit" }, statut));
+}
+
 function vueCourses() {
   const i = S.sem;
   const s = S.d.semaines[i];
@@ -377,6 +436,7 @@ function vueCourses() {
   const basculer = (k) => { coches.has(k) ? coches.delete(k) : coches.add(k); cles[s.id] = [...coches]; LS.set("coches", cles); rendu(); };
   const bloc = (rayons, cochable) => Object.keys(rayons).sort().map((r) => h("section", { class: "carte" },
     titre(RAYON[r] || "🛍️", r),
+    r === "Surgelés" && S.d.reglages.surgeles_note && h("p", { class: "petit" }, "❄️ " + S.d.reglages.surgeles_note),
     h("ul", { class: "liste" }, rayons[r].map((l) => {
       const k = `${l.nom}|${l.u}`;
       return h("li", { class: cochable && coches.has(k) ? "coche" : "", onclick: cochable ? () => basculer(k) : null },
@@ -387,7 +447,7 @@ function vueCourses() {
   const lignesCles = Object.values(L.rayons).flat().map((l) => `${l.nom}|${l.u}`);
   const nbLignes = lignesCles.length, nbCoches = lignesCles.filter((k) => coches.has(k)).length;
   const barre = h("span"); barre.style.width = `${nbLignes ? (nbCoches / nbLignes) * 100 : 0}%`;
-  return h("div", {}, chipsSemaine(), choixCourses(i),
+  return h("div", {}, chipsSemaine(), choixCourses(i), carteAjouts(),
     c.date ? h("section", { class: "carte" },
       h("div", { class: "total" }, h("span", { class: "fort" }, "Total estimé"), h("b", {}, `${nb(L.total, 0)} €`)),
       h("div", { class: "progres", role: "img", "aria-label": `${nbCoches} sur ${nbLignes} cochés` }, barre),
@@ -400,20 +460,30 @@ function vueCourses() {
     coches.size > 0 && h("button", { class: "doux-btn", onclick: () => { delete cles[s.id]; LS.set("coches", cles); rendu(); } }, "Tout décocher"));
 }
 
-function vueRecettes() {
-  const i = S.sem;
-  const s = S.d.semaines[i];
-  const plan = planDe(i);
-  const parts = partsDe(i);
+// Plats faisables sans courses : ceux choisis dans les réglages (secours), sinon ceux dont tout vient du placard.
+function platsSecours() {
+  const ids = S.d.reglages.secours?.length ? S.d.reglages.secours
+    : Object.keys(S.d.plats).filter((k) => S.d.plats[k].ingredients.every((i) => i.placard || i.qte == null));
+  return ids.map((k) => S.d.plats[k]).filter(Boolean).sort((a, b) => a.temps - b.temps);
+}
+
+// Onglet « Plus » : le détail de l'énergie de Nico et un plat de secours en cas d'imprévu.
+function vuePlus() {
+  const { tous, pos, j, si, plat, parts } = jourChoisi();
   const coef = S.d.reglages.coef_global;
-  return h("div", {}, chipsSemaine(), s.jours.map((j, k) => {
-    const plat = S.d.plats[plan[k].diner];
-    if (!plat) return null;
-    return h("details", { class: "carte" },
-      h("summary", {}, `${icone(plat)} `, h("b", {}, j.jour), ` · ${plat.nom}`),
-      h("p", { class: "meta" }, `${plat.temps} min · ${plat.simple ? "simple" : plat.avance ? "se prépare d'avance" : "à faire le soir"} · ${nb(parts[k].total * coef, 1)} parts`),
-      recette(plat, parts[k], coef));
-  }));
+  const secours = platsSecours();
+  return h("div", {}, navJour(tous, pos),
+    carteEnergie(j, si, plat, parts),
+    carteCompleter(j, plat, parts, tous[pos - 1]),
+    h("section", { class: "carte secours" },
+      titre("🆘", "Plat de secours"),
+      h("p", { class: "petit" }, "Imprévu, courses pas faites, plat raté : ces plats se font avec le placard."),
+      secours.length
+        ? secours.map((p) => h("details", {},
+          h("summary", {}, `${icone(p)} ${p.nom} · ${p.temps} min`),
+          h("p", { class: "petit" }, `Quantités pour ${nb(parts.total * coef, 1)} parts (le dîner de ce jour)`),
+          recette(p, parts, coef)))
+        : h("p", { class: "info" }, "Aucun plat 100 % placard enregistré pour l'instant : Claude en ajoutera à la prochaine mise à jour.")));
 }
 
 lireAdresse();

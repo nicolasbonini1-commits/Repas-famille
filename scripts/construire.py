@@ -104,7 +104,15 @@ def reglages(cfg):
                      "proteines": [unite(a) for a in comp["proteines"]] + ([comp["whey"]] if comp.get("whey") else []),
                      "energie_100g": [cent(a) for a in comp["energie"]],
                      "fond": cfg["fond_moyen"]},
-            "prix_source": "estimés (aucun ticket Lidl enregistré)"}
+            "prix_source": "estimés (aucun ticket Lidl enregistré)",
+            "surgeles_note": cfg.get("surgeles_note")}
+
+
+def secours(cfg, plats):
+    """Plats de secours (onglet « Plus ») : ceux de famille.json → plats_secours, sinon ceux dont tout vient du placard."""
+    ids = cfg.get("plats_secours") or [k for k, v in plats.items()
+                                         if all(i.get("placard") or i.get("qte") is None for i in v["ingredients"])]
+    return [k for k in ids if k in plats]
 
 
 def construire():
@@ -138,10 +146,13 @@ def construire():
                          "poids": ctx["poids"], "jours": ctx["jours"]})
     if erreurs:
         sys.exit("\n".join(erreurs))
+    rg = reglages(cfg)
+    rg["secours"] = secours(cfg, plats)
+    utilises.update(rg["secours"])
     donnees = {
         "version": 2,
         "maj": datetime.now().strftime("%Y-%m-%d %H:%M"),
-        "reglages": reglages(cfg),
+        "reglages": rg,
         "plats": {k: plats[k] for k in sorted(utilises)},
         "semaines": semaines,
     }
