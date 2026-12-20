@@ -70,7 +70,8 @@ CODES = {
     "Oignon": 20034, "Riz basmati": 9119, "Pavés de saumon (surgelés)": 26036,
     "Boulgour": 9690, "Poireaux": 20039, "Poulet (hauts de cuisse ou filets)": "poulet",
     "Filets de poulet (surgelés)": 36017, "Pois chiches (boîte)": 20532, "Épinards hachés (surgelés)": 20083,
-    "Lait de coco": 18041, "Lentilles corail": 20535, "Carottes": 20009, "Courge butternut": 20138,
+    "Lait de coco": 18041, "Lentilles corail": 20535, "Carottes": 20009, "Courge butternut": 20138, "Potimarron": 20138,  # potimarron : valeurs de la butternut (approximation, pas de ligne Ciqual vérifiée)
+   
     "Pommes de terre": 4008, "Œufs": 22000, "Fromage (comté ou emmental)": 12110, "Pain complet": 7110,
     "Farine de sarrasin": 9540, "Jambon blanc": 28900, "Salade verte": 25604, "Lentilles vertes": 20585,
     "Saucisses de Toulouse": 30110, "Lait demi-écrémé": 19033, "Gnocchis": 26264,
