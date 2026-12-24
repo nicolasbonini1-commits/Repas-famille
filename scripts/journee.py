@@ -59,6 +59,29 @@ def manon_travail(cfg, evts, d):
     return None
 
 
+def feries(annee):
+    """Jours fériés de France métropolitaine (Pâques : méthode de Meeus) : les enfants sont à la maison."""
+    a, b, c = annee % 19, annee // 100, annee % 100
+    h = (19 * a + b - b // 4 - (b - (b + 8) // 25 + 1) // 3 + 15) % 30
+    k = (32 + 2 * (b % 4) + 2 * (c // 4) - h - c % 4) % 7
+    m = (a + 11 * h + 22 * k) // 451
+    paques = date(annee, (h + k - 7 * m + 114) // 31, (h + k - 7 * m + 114) % 31 + 1)
+    j = {date(annee, 1, 1): "jour de l'An", date(annee, 5, 1): "1er mai", date(annee, 5, 8): "8 mai",
+         date(annee, 7, 14): "14 juillet", date(annee, 8, 15): "15 août", date(annee, 11, 1): "Toussaint",
+         date(annee, 11, 11): "11 novembre", date(annee, 12, 25): "Noël"}
+    j.update({paques + timedelta(days=n): nom for n, nom in ((1, "lundi de Pâques"), (39, "Ascension"), (50, "lundi de Pentecôte"))})
+    return j
+
+
+def convives_midi(cfg, poste, travail_m, enfants_maison):
+    """Qui mange à la maison à midi : Nico s'il n'est pas de garde, Manon si elle ne travaille pas (sinon : gamelle),
+    les enfants quand il n'y a pas d'école. Tout le monde à la maison = « famille »."""
+    if enfants_maison and not poste and not travail_m:
+        return ["famille"]
+    return (([] if poste else [cfg["nico"]["nom"]]) + ([] if travail_m else [cfg["manon"]["nom"]])
+            + ([e["nom"] for e in cfg["enfants"]] if enfants_maison else []))
+
+
 def en_vacances(cfg, d):
     for v in cfg.get("vacances_scolaires", []):
         if date.fromisoformat(v["du"]) <= d <= date.fromisoformat(v["au"]):
@@ -87,6 +110,8 @@ def sport_du_jour(ag, d, aujourdhui):
             elif a["sport"] in MUSCU:
                 j["muscu_min"] += a.get("min", 0)
                 types.append("muscu")
+            else:  # sport non chiffré (natation…) : construire.py le signale au lieu de le compter 0 en silence
+                types.append(str(a["sport"]).lower())
             noms.append(f"{a.get('nom', a['sport'])} ({round(a.get('km', 0), 1):g} km, {round(a.get('dplus', 0)):g} m D+, {a.get('min', 0)} min)".replace(".", ",")
                         if a["sport"] in COURSE else f"{a.get('nom', a['sport'])} ({a.get('min', 0)} min)")
         if j["course_min"]:
@@ -120,6 +145,7 @@ def construire(cfg, ag):
         poste = postes.get(iso)
         travail_m = manon_travail(cfg, ag.get("manon", []), d)
         vac = en_vacances(cfg, d)
+        ferie = feries(d.year).get(d)
         evts = [e for e in ag.get("evenements", []) if e["date"] == iso]
         raisons = []
         club = wd in cfg["manon"]["club"]["jours"] and poste not in cfg["manon"]["club"]["sauf_si_nico"]
@@ -137,8 +163,8 @@ def construire(cfg, ag):
             raisons.append(f"Nico en {poste}, rentre vers {fmt(retour)} : prêt d'avance ou simple")
         else:
             cuisinier, contrainte = "Nico", "libre"
-            if wd < 5 and wd != 2 and not vac:
-                raisons.append("Nico off : possible de cuisiner l'après-midi (8h45–16h15), pas obligatoire")
+            if wd < 5 and wd != 2 and not vac and not ferie:
+                raisons.append("Nico off : possible de cuisiner dans la journée, pas obligatoire")
         if club:
             contrainte = "avance_ou_simple" if contrainte == "libre" else contrainte
             cl = cfg["manon"]["club"]
@@ -151,20 +177,21 @@ def construire(cfg, ag):
                 if contrainte == "libre":
                     contrainte = "avance_ou_simple"
                 raisons.append(f"{e['titre']} {e['debut']}–{e.get('fin', '')} : soirée serrée")
-        # Midi
-        midi = None
-        if wd == 2 and not poste and not vac:
-            midi = {"qui": [cfg["nico"]["nom"]] + [e["nom"] for e in cfg["enfants"]] + ([] if travail_m else [cfg["manon"]["nom"]]),
-                    "plat": cfg["midi_mercredi_off"], "note": f"mercredi : {cfg['nico']['nom']} garde les enfants"}
-        elif wd == 5:
-            midi = {"qui": ["famille"], "plat": None,
-                    "note": "samedi midi : libre ; pâtes aux lardons si c'est serré"}
-        elif vac and wd < 5:
-            midi = {"qui": ["enfants"], "plat": None, "note": f"vacances ({vac}) : les enfants mangent à la maison"}
+        # Midi : qui mange à la maison (sert aux quantités d'un midi prévu dans le menu, donc aux courses)
+        qui = convives_midi(cfg, poste, travail_m, wd in (2, 5, 6) or bool(vac) or bool(ferie))
+        midi = {"qui": qui, "plat": None, "note": None}
+        if vac and wd < 5:
+            midi["note"] = f"vacances ({vac}) : les enfants mangent à la maison"
+        elif ferie:
+            midi["note"] = f"{ferie} : les enfants mangent à la maison"
+        elif wd == 2 and not poste:
+            midi.update(plat=cfg["midi_mercredi_off"], note=f"mercredi : {cfg['nico']['nom']} garde les enfants")
+        elif wd == 5 and not poste:
+            midi["note"] = "samedi midi : libre ; pâtes aux lardons si c'est serré"
         elif wd < 5 and wd != 2:
-            midi = {"qui": [], "plat": None, "note": "enfants à la cantine"}
+            midi["note"] = "enfants à la cantine"
         jours.append({"date": iso, "jour": f"{JOURS[wd]} {d.day}/{d.month}", "nico_poste": poste,
-                      "manon_travail": travail_m, "vacances": vac, "cuisinier": cuisinier,
+                      "manon_travail": travail_m, "vacances": vac, "ferie": ferie, "cuisinier": cuisinier,
                       "contrainte": contrainte, "raisons": raisons, "midi": midi,
                       "evenements": [e["titre"] for e in evts],
                       "sport": sport_du_jour(ag, d, aujourdhui)})

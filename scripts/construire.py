@@ -3,6 +3,7 @@
 
   python3 scripts/construire.py            # prive/* → data/donnees.enc.json + data/prive.enc.json
   python3 scripts/construire.py restaurer  # data/prive.enc.json → prive/ (nouvelle machine, session cloud)
+  python3 scripts/construire.py --forcer   # passe outre les 2 garde-fous (nouveau code voulu, fichier retiré exprès)
 
 Étapes : poids = moyenne des pesées de prive/poids.json (14 derniers jours, ≥ 3 pesées) ; pour chaque
 prive/agenda-<S>.json, recalcule le contexte (journee.py), y ajoute le menu prive/menu-<S>.json et les
@@ -17,16 +18,19 @@ import json
 import os
 import sys
 from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 RACINE = os.path.dirname(ICI)
 sys.path.insert(0, ICI)
 from chiffre import chiffre, dechiffre, lire_code  # noqa: E402
+from besoins import type_inconnu  # noqa: E402
 from journee import construire as contexte  # noqa: E402
 from ciqual import nutrition_aliment, nutrition_plat  # noqa: E402
 
 PRIVE = os.path.join(RACINE, "prive")
 DATA = os.path.join(RACINE, "data")
+PARIS = ZoneInfo("Europe/Paris")  # une session cloud peut être à l'heure UTC
 
 
 def lire(p):
@@ -35,8 +39,9 @@ def lire(p):
 
 
 def ecrire(p, obj):
-    with open(p, "w", encoding="utf-8") as f:
+    with open(p + ".tmp", "w", encoding="utf-8") as f:  # une coupure pendant l'écriture n'abîme pas l'ancien fichier
         json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(p + ".tmp", p)
 
 
 def moyenne(pesees, debut, fin):
@@ -71,8 +76,51 @@ def poids(cfg, aujourdhui, messages):
                         + (" À discuter avec Nico (facteurs, plafond ×1,3, fond moyen)." if abs(d) >= 0.5 else " Rien à changer."))
 
 
+LEGUMES_SECS = ("lentilles", "pois chiches", "haricots rouges", "haricots blancs")
+
+
+def controle_plats(plats, erreurs):
+    for k, v in plats.items():
+        manque = [c for c in ("nom", "type", "temps", "ingredients", "etapes") if not v.get(c)]
+        if manque:
+            erreurs.append(f"plat « {k} » : il manque {', '.join(manque)}")
+
+
+def controle_semaine(sid, ag, menu, erreurs, messages):
+    """Un menu écrit avec les dates d'une autre semaine serait publié vide, avec un message « OK »."""
+    lundi = date.fromisoformat(ag["lundi"])
+    a, s, wd = lundi.isocalendar()
+    if wd != 1 or f"{a}-S{s:02d}" != sid:
+        erreurs.append(f"agenda-{sid}.json : « lundi » vaut {ag['lundi']}, ce n'est pas le lundi de {sid}")
+        return
+    dates = {(lundi + timedelta(days=i)).isoformat() for i in range(7)}
+    for champ in ("diners", "midis", "pourquoi", "parts_midi"):
+        for d in sorted(set(menu.get(champ) or {}) - dates):
+            erreurs.append(f"menu-{sid}.json : la date {d} ({champ}) n'est pas dans la semaine {sid}")
+    if menu.get("diners"):
+        sans = sorted(dates - set(menu["diners"]) - set(menu.get("pourquoi") or {}))
+        if sans:
+            messages.append(f"{sid} : pas de dîner ni d'explication (« pourquoi ») le {', '.join(sans)}")
+
+
+def verifie_sauvegarde(code, noms):
+    """Avant d'écraser : même code que la sauvegarde en place, et aucun fichier perdu en route."""
+    f = os.path.join(DATA, "prive.enc.json")
+    if not os.path.exists(f):
+        return
+    try:
+        anciens = dechiffre(lire(f), code)
+    except Exception:
+        sys.exit("ARRÊT : ce code n'ouvre pas la sauvegarde actuelle (data/prive.enc.json). Rien n'a été écrit. "
+                 "Vérifie le code ; si tu en changes exprès, relance avec --forcer.")
+    perdus = sorted(set(anciens) - set(noms))
+    if perdus:
+        sys.exit(f"ARRÊT : prive/ est incomplet, il manque {', '.join(perdus)}. Rien n'a été écrit. "
+                 "Lance d'abord « construire.py restaurer » ; si c'est voulu, relance avec --forcer.")
+
+
 def equilibre(plats, messages):
-    """Poisson 2/sem., ≥ 1 végétarien, pas le même dîner à moins de 14 jours (tous les menus écrits)."""
+    """Poisson 2/sem., ≥ 1 végétarien, légumes secs 2/sem. (repère PNNS), pas le même dîner à moins de 14 jours (tous les menus écrits)."""
     diners = []
     for fm in sorted(glob.glob(os.path.join(PRIVE, "menu-*.json"))):
         sid = os.path.basename(fm)[len("menu-"):-len(".json")]
@@ -83,6 +131,10 @@ def equilibre(plats, messages):
                 messages.append(f"{sid} : moins de 2 dîners de poisson")
             if not any("végé" in t for t in types):
                 messages.append(f"{sid} : aucun dîner végétarien")
+            secs = sum(any(m in i["nom"].lower() for m in LEGUMES_SECS for i in plats.get(pid, {}).get("ingredients", []))
+                       for pid in d.values())
+            if secs < 2:
+                messages.append(f"{sid} : {secs} dîner(s) avec des légumes secs (repère : 2 par semaine)")
         diners += [(date.fromisoformat(j), pid) for j, pid in d.items()]
     diners.sort()
     for i, (d1, p1) in enumerate(diners):
@@ -104,7 +156,7 @@ def reglages(cfg):
                      "proteines": [unite(a) for a in comp["proteines"]] + ([comp["whey"]] if comp.get("whey") else []),
                      "energie_100g": [cent(a) for a in comp["energie"]],
                      "fond": cfg["fond_moyen"]},
-            "prix_source": "estimés (aucun ticket Lidl enregistré)",
+            "prix_source": cfg.get("prix_source", "estimés"),
             "surgeles_note": cfg.get("surgeles_note")}
 
 
@@ -115,24 +167,35 @@ def secours(cfg, plats):
     return [k for k in ids if k in plats]
 
 
-def construire():
+def construire(forcer=False):
     cfg = lire(os.path.join(PRIVE, "famille.json"))
     messages = []
-    poids(cfg, date.today(), messages)
+    poids(cfg, datetime.now(PARIS).date(), messages)
     plats = {k: v for k, v in lire(os.path.join(PRIVE, "plats.json")).items() if not k.startswith("_")}
+    erreurs = []
+    controle_plats(plats, erreurs)
+    if erreurs:
+        sys.exit("\n".join(erreurs))
     for k, v in plats.items():
         v["nutrition"] = nutrition_plat(v)  # erreur si un ingrédient chiffré n'a pas de code Ciqual
     equilibre(plats, messages)
-    semaines, utilises, erreurs, avertissements = [], set(), [], []
+    semaines, utilises, avertissements = [], set(), []
     for f in sorted(glob.glob(os.path.join(PRIVE, "agenda-*.json")))[-3:]:
         sid = os.path.basename(f)[len("agenda-"):-len(".json")]
-        ctx = contexte(cfg, lire(f))
+        ag = lire(f)
         fm = os.path.join(PRIVE, f"menu-{sid}.json")
         menu = lire(fm) if os.path.exists(fm) else {"statut": "à faire", "diners": {}, "midis": {}}
+        controle_semaine(sid, ag, menu, erreurs, messages)
+        ctx = contexte(cfg, ag)
         for j in ctx["jours"]:
             j["diner"] = menu.get("diners", {}).get(j["date"])
             j["midi_plat"] = menu.get("midis", {}).get(j["date"]) or (j["midi"] or {}).get("plat")
             j["pourquoi"] = menu.get("pourquoi", {}).get(j["date"])
+            parts = (menu.get("parts_midi") or {}).get(j["date"])
+            if parts:  # midi avec des invités : nombre de parts d'adulte écrit dans le menu
+                j["midi"]["parts"] = parts
+            if type_inconnu(j["sport"]["type"]):
+                messages.append(f"{sid} {j['date']} : séance « {j['sport']['type']} » pas comprise, comptée comme du repos")
             for pid in (j["diner"], j["midi_plat"]):
                 if pid:
                     if pid not in plats:
@@ -146,21 +209,28 @@ def construire():
                          "poids": ctx["poids"], "jours": ctx["jours"]})
     if erreurs:
         sys.exit("\n".join(erreurs))
+    # Le dimanche soir, les gamelles du lundi viennent de la semaine suivante dès qu'elle est connue (« apres » peut être périmé)
+    for s, suite in zip(semaines, semaines[1:]):
+        if (date.fromisoformat(suite["lundi"]) - date.fromisoformat(s["lundi"])).days == 7:
+            s["jours"][6]["gamelles_demain"] = suite["jours"][0]["gamelles_midi"]
     rg = reglages(cfg)
     rg["secours"] = secours(cfg, plats)
     utilises.update(rg["secours"])
     donnees = {
         "version": 2,
-        "maj": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "maj": datetime.now(PARIS).strftime("%Y-%m-%d %H:%M"),
         "reglages": rg,
         "plats": {k: plats[k] for k in sorted(utilises)},
         "semaines": semaines,
     }
     code = lire_code()
     os.makedirs(DATA, exist_ok=True)
-    ecrire(os.path.join(DATA, "donnees.enc.json"), chiffre(donnees, code))
     sauvegarde = {os.path.basename(p): lire(p) for p in sorted(glob.glob(os.path.join(PRIVE, "*.json"))) if not p.endswith("donnees.json")}
-    ecrire(os.path.join(DATA, "prive.enc.json"), chiffre(sauvegarde, code))
+    if not forcer:
+        verifie_sauvegarde(code, sauvegarde)
+    d_enc, s_enc = chiffre(donnees, code), chiffre(sauvegarde, code)
+    ecrire(os.path.join(DATA, "donnees.enc.json"), d_enc)
+    ecrire(os.path.join(DATA, "prive.enc.json"), s_enc)
     ecrire(os.path.join(PRIVE, "donnees.json"), donnees)  # copie en clair, locale seulement (prive/ est ignoré par git)
     for a in avertissements + messages:
         print("À noter :", a)
@@ -177,4 +247,4 @@ def restaurer():
 
 
 if __name__ == "__main__":
-    restaurer() if sys.argv[1:] == ["restaurer"] else construire()
+    restaurer() if sys.argv[1:] == ["restaurer"] else construire("--forcer" in sys.argv[1:])

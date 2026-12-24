@@ -25,7 +25,9 @@ KM_EFFORT_H = 8.0
 # Mots acceptés pour un type de jour (agenda, plan, carnet) → forme normale.
 SYNONYMES = {"qualite": "qualité", "velo": "vélo", "fractionne": "qualité", "fractionné": "qualité",
              "seuil": "qualité", "vma": "qualité", "fartlek": "qualité", "musculation": "muscu",
-             "randonnee": "rando", "randonnée": "rando", "endurance": "ef", "repos": "repos", "off": "repos"}
+             "randonnee": "rando", "randonnée": "rando", "endurance": "ef", "footing": "ef", "jog": "ef", "jogging": "ef",
+             "repos": "repos", "off": "repos"}
+CONNUS = {"sl", "qualité", "ef", "vélo", "rando", "muscu", "repos", "garde"}
 
 
 def normalise_type(t):
@@ -39,6 +41,11 @@ def premier_mot(t):
     """Premier mot normalisé, « » si vide (évite l'IndexError sur un titre vide)."""
     mots = normalise_type(t).split()
     return mots[0] if mots else ""
+
+
+def type_inconnu(t):
+    """Vrai si aucun mot du type de séance n'est compris : il serait compté comme un jour de repos, sans le dire."""
+    return not set(normalise_type(t).replace("+", " ").split()) & CONNUS
 
 
 def glucides_g_kg(type_jour, duree_course_min):
@@ -71,7 +78,7 @@ def besoins_jour(kg, mb, j):
     muscu, velo, rando = met("muscu", 4), met("velo", 6), met("rando", 5)
     sport = course + muscu + velo + rando
     kcal = mb * facteur + sport
-    g_kg, g_bas, raison = glucides_g_kg(t, float(j.get("course_min") or 0))
+    g_kg, g_bas, raison = glucides_g_kg(t, course_h * 60)  # durée estimée si elle manque
     prot = PROT_G_KG * kg
     cho = g_kg * kg
     lip = (kcal - 4 * cho - 4 * prot) / 9

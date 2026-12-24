@@ -5,15 +5,15 @@ const JOUR_MS = 86400000;
 export const ecart = (a, b) => Math.round((new Date(a) - new Date(b)) / JOUR_MS); // a − b en jours
 export const ajoute = (iso, n) => new Date(new Date(iso).getTime() + n * JOUR_MS).toISOString().slice(0, 10);
 
-// Données trop vieilles pour la semaine affichée : plus de 7 jours, ou faites plus de 2 jours avant le lundi
-// de cette semaine (donc avant la préparation du week-end : séances, gardes et menus ont pu changer).
+// Données trop vieilles pour la semaine affichée : faites avant le vendredi qui la précède (le menu se prépare
+// le vendredi depuis le 20/12/2026 : une publication du vendredi vaut jusqu'au dimanche de la semaine suivante).
 // maj = « AAAA-MM-JJ HH:MM ». Renvoie l'âge en jours, ou null si les données sont récentes.
 export function ageSiAnciennes(maj, aujourdhui) {
   const jour = String(maj || "").slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(jour)) return null;
   const age = ecart(aujourdhui, jour);
   const lundi = ajoute(aujourdhui, -((new Date(aujourdhui).getUTCDay() + 6) % 7));
-  return age > 7 || jour < ajoute(lundi, -2) ? age : null;
+  return jour < ajoute(lundi, -3) ? age : null;
 }
 
 const LIB_CONTRAINTE = { simple: "plat simple", avance_ou_simple: "prêt d'avance ou simple", libre: "temps libre" };
@@ -35,6 +35,8 @@ export function problemes(plat, jour, coursesDate, coursesAvant) {
 }
 
 // Replace les dîners des jours à venir pour respecter les contraintes en bougeant le moins de plats possible.
+// aujourdhui = le jour où le changement a été décidé (pas la date du jour, sinon le menu se recalcule chaque soir
+// à partir du menu d'origine : un plat servi deux fois, un autre jamais).
 // reorganiser = faux : on garde le menu tel quel et on signale seulement les problèmes.
 export function planifier(semaine, plats, coursesDate, coursesAvant, aujourdhui, reorganiser = true) {
   const jours = semaine.jours;
@@ -106,8 +108,9 @@ export function partsSemaine(semaine, plan, plats, reglages, besoinsApresKcal) {
   return jours.map((j, i) => partsDiner(j, plats[plan[i].diner], i + 1 < jours.length ? jours[i + 1].besoins.kcal : besoinsApresKcal, reglages));
 }
 
-// Nombre de parts d'un midi.
+// Nombre de parts d'un midi (« parts » écrit dans le menu quand il y a des invités).
 export function partsMidi(jour, plat, reglages) {
+  if (jour.midi?.parts) return jour.midi.parts;
   const qui = (jour.midi && jour.midi.qui) || [];
   const enfants = Object.fromEntries(reglages.enfants.map((e) => [e.nom, e.portion]));
   let n = 0;
@@ -151,13 +154,17 @@ export function prix(ing, q) {
 }
 
 export function formate(q, u) {
-  if (u === "g" || u === "ml") {
-    if (q >= 1000) return `${(q / 1000).toFixed(1).replace(".", ",")} ${u === "g" ? "kg" : "L"}`;
-    return `${Math.ceil(q / 10) * 10} ${u}`;
+  if (u === "g" || u === "ml") { // toujours arrondi au-dessus : jamais moins que le besoin
+    const petit = Math.ceil(q / 10 - 1e-9) * 10;
+    if (petit < 1000) return `${petit} ${u}`;
+    return `${(Math.ceil(q / 100 - 1e-9) / 10).toFixed(1).replace(".", ",")} ${u === "g" ? "kg" : "L"}`;
   }
   const n = Math.ceil(q * 2) / 2;
   return `${String(n).replace(".", ",")} ${u}${n > 1 ? "s" : ""}`;
 }
+
+// Au magasin, on n'achète pas un demi-œuf : pièces et tranches entières.
+export const formateAchat = (q, u) => formate(u === "g" || u === "ml" ? q : Math.ceil(q - 1e-9), u);
 
 // Liste de courses : ce qui est consommé à partir du jour des courses, regroupé par rayon.
 // Ce qui est mangé avant le jour des courses doit déjà être à la maison (acheté aux courses précédentes).

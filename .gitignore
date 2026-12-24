@@ -1,4 +1,4 @@
-prive/
+prive*/
 __pycache__/
 *.pyc
 .claude/

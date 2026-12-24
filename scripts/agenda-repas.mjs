@@ -1,9 +1,8 @@
 // Textes des dîners pour l'agenda Google « Repas », calculés avec le code de l'appli (js/planif.js) :
 // mêmes plats, mêmes parts, mêmes quantités que l'onglet « Jour ». Rien de personnel ici.
 //
-//   python3 -c "import json,sys; sys.path.insert(0,'scripts'); from chiffre import dechiffre, lire_code;
-//     json.dump(dechiffre(json.load(open('data/donnees.enc.json')), lire_code()), open('/tmp/donnees.json','w'), ensure_ascii=False)"
-//   node scripts/agenda-repas.mjs /tmp/donnees.json 2027-S01
+//   python3 scripts/construire.py                                  # écrit aussi prive/donnees.json (en clair, ignoré par git)
+//   node scripts/agenda-repas.mjs prive/donnees.json 2027-S01
 //
 // Sortie JSON : [{date, titre, description}] → un événement « journée entière » par dîner dans l'agenda
 // « Repas » (mettre à jour l'existant du même jour, sinon le créer ; couleur 10, disponibilité libre).
