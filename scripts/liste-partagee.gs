@@ -29,7 +29,7 @@ function controler_(op) {
   if (op.type === "cocher" && op.fait != null) p.fait = !!op.fait;
   if (op.type === "note" || op.type === "retour") {
     p.date = String(op.date); p.plat = String(op.plat); p.qui = texte_(op.qui, 20);
-    if (!estDate_(p.date) || !/^[a-z0-9_]{1,60}$/.test(p.plat) || !p.qui) throw new Error("refusé");
+    if (!estDate_(p.date) || !/^[\w-]{1,60}$/.test(p.plat) || !p.qui) throw new Error("refusé");
   }
   if (op.type === "note") {
     p.note = Number(op.note);
@@ -64,9 +64,18 @@ function feuille_(nom) {
   return f;
 }
 
-// Google Sheets transforme « 2026-12-14 » en vraie date : on la relit toujours dans le fuseau de la feuille.
+// Google Sheets transforme « 2026-12-14 » en vraie date : on la relit toujours dans le fuseau de la feuille
+// (lu une seule fois : chaque appel à Google coûte du temps).
+let fuseau = null;
+const dates = {};
 function jour_(v) {
-  return v instanceof Date ? Utilities.formatDate(v, SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone(), "yyyy-MM-dd") : String(v);
+  if (!v || typeof v.getTime !== "function") return String(v);
+  const t = v.getTime();
+  if (!dates[t]) {
+    fuseau = fuseau || SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
+    dates[t] = Utilities.formatDate(v, fuseau, "yyyy-MM-dd");
+  }
+  return dates[t];
 }
 
 // Une seule ligne par clé : la nouvelle remplace l'ancienne, et les doublons laissés par l'ancienne version partent.
@@ -94,7 +103,7 @@ function retour_(op) {
 
 function complet_(s) {
   const n = {};
-  feuille_("Notes").getDataRange().getValues().slice(1).forEach((r) => { n[[jour_(r[0]), r[1], r[3]].join("|")] = [jour_(r[0]), r[1], r[3], Number(r[4])]; });
+  feuille_("Notes").getDataRange().getValues().slice(1).forEach((r) => { const d = jour_(r[0]); n[[d, r[1], r[3]].join("|")] = [d, r[1], r[3], Number(r[4])]; });
   s.notes = Object.keys(n).map((k) => n[k]);
   s.retours = feuille_("Retours").getDataRange().getValues().slice(1).slice(-60).map((r) => [jour_(r[0]), r[1], r[3], r[4], String(r[5])]);
   s.courses = s.courses || {};
@@ -114,8 +123,11 @@ function doPost(e) {
   const verrou = LockService.getScriptLock();
   verrou.waitLock(10000);
   try {
-    if (e.postData.contents.length > 2000) throw new Error("refusé");
-    const op = controler_(JSON.parse(e.postData.contents));
+    let op;
+    try {
+      if (e.postData.contents.length > 2000) throw new Error("refusé");
+      op = controler_(JSON.parse(e.postData.contents));
+    } catch (x) { return sortie_({ refus: true }); } // l'appli retire cette action de sa file
     const s = lire_();
     s.traites = s.traites || [];
     // Action déjà traitée, dont la réponse s'était perdue : on renvoie seulement la liste.

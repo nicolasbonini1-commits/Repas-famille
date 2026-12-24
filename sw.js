@@ -11,7 +11,10 @@ const frais = (u) => new Request(u, { cache: "reload" }); // sans passer par le 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then(async (c) => {
     await c.addAll(COQUILLE.map(frais));
-    await Promise.all(DONNEES.map((u) => c.add(frais(u)).catch(() => {}))); // le menu est en mémoire dès la 1re ouverture
+    await Promise.all(DONNEES.map((u) => c.add(frais(u)).catch(async () => { // réseau coupé en route : on garde le dernier menu connu
+      const ancien = await caches.match(new URL(u, location).href, { ignoreSearch: true });
+      if (ancien) await c.put(u, ancien);
+    }))); // le menu est en mémoire dès la 1re ouverture
   }).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {

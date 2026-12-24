@@ -98,15 +98,18 @@ export const Liste = {
     const url = this.url();
     const avant = JSON.stringify([this.etat(), this.enAttente()]);
     let ok = false, relu = false;
-    const passees = new Set(); // refusées par le script pendant ce tour : on ne bloque pas les suivantes
     try {
       if (!this.complet() && this.file().some((o) => NOUVEAUX.includes(o.type))) { this.recevoir(await repondre(fetch(url, { cache: "no-store", signal: delai() }))); relu = true; }
       for (;;) {
-        const op = this.file().find((o) => !passees.has(o.oid) && (this.complet() || !NOUVEAUX.includes(o.type)));
+        const op = this.file().find((o) => (this.complet() || !NOUVEAUX.includes(o.type)));
         if (!op) break;
         let s;
         try { s = await repondre(fetch(url, { method: "POST", body: JSON.stringify(op), signal: delai() })); }
-        catch (e) { if (e instanceof Refus) { passees.add(op.oid); continue; } throw e; }
+        catch (e) {
+          if (!(e instanceof Refus)) throw e; // panne passagère : on s'arrête là, l'ordre des actions est gardé
+          ecrire("liste_file", this.file().filter((o) => o.oid !== op.oid)); // refusée pour de bon : elle ne bloque pas les suivantes
+          continue;
+        }
         ecrire("liste_file", this.file().filter((o) => o.oid !== op.oid));
         this.recevoir(s);
         relu = true;
@@ -131,15 +134,16 @@ export const Liste = {
   },
 };
 
-// Le script a répondu, mais pas avec une liste (page d'erreur) : ce n'est pas une panne de réseau.
+// Le script a répondu « refus » : cette action ne passera jamais, inutile de la renvoyer.
 class Refus extends Error {}
 const delai = () => AbortSignal.timeout?.(30000); // un réseau muet ne bloque pas la file pour toujours
 // Corps en texte simple : pas de requête préalable du navigateur (CORS), ce que Apps Script ne sait pas gérer.
 async function repondre(promesse) {
   const texte = await (await promesse).text();
   let s;
-  try { s = JSON.parse(texte); } catch { throw new Refus("réponse illisible"); }
-  if (!Array.isArray(s?.ajouts)) throw new Refus("réponse illisible");
+  try { s = JSON.parse(texte); } catch { throw new Error("page d'erreur"); }
+  if (s?.refus) throw new Refus("refusée");
+  if (!Array.isArray(s?.ajouts)) throw new Error("réponse illisible");
   return s;
 }
 

@@ -1,7 +1,7 @@
 // Exécute le VRAI scripts/liste-partagee.gs avec des services Google imités (aucun réseau).
 //   node essais/faux_google.mjs [fichier.gs]   → affiche le port
 // Comme Google Sheets, transforme « 2027-03-02 » en objet Date, et refuse plus de 9 Ko par propriété.
-// GET /_mode?m=ok|coupe|perdue (perdue = action traitée mais réponse jamais reçue) ; GET /_etat = ce qui est rangé.
+// GET /_mode?m=ok|coupe|perdue|panne (perdue = action traitée mais réponse jamais reçue ; panne = page d'erreur de Google) ; GET /_etat = ce qui est rangé.
 import http from "http"; import fs from "fs"; import vm from "vm";
 const gs = fs.readFileSync(process.argv[2] || new URL("../scripts/liste-partagee.gs", import.meta.url), "utf8");
 const props = {}, onglets = {};
@@ -32,6 +32,7 @@ const srv = http.createServer((q, r) => {
   q.on("end", () => {
     if (mode === "coupe") return q.socket.destroy();
     let t;
+    if (mode === "panne") { r.writeHead(500, { "Content-Type": "text/html" }); return r.end("<html>Erreur</html>"); } // sans en-tête CORS
     try { t = (q.method === "POST" ? ctx.doPost({ postData: { contents: b } }) : ctx.doGet()).t; } catch (e) { t = `<html>Erreur : ${e.message}</html>`; }
     if (mode === "perdue") return q.socket.destroy();
     rep(t);

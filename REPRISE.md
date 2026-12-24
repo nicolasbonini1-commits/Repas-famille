@@ -11,7 +11,7 @@ Appli téléphone (Chrome, GitHub Pages) des repas de la famille : menus du jour
 
 ## Mettre à jour (Claude)
 1. `python3 scripts/construire.py restaurer` si `prive/` est vide (nouvelle machine, session cloud). **`restaurer` n'efface pas les fichiers périmés** : sortir d'abord l'ancien `prive/` du dépôt (le déplacer hors du dossier, ex. `~/Claude/prive-repas-ancien-AAAA-MM-JJ`), ne jamais le renommer sur place (le `.gitignore` ne masque que `prive/` : un `prive-ancien/` serait visible pour git et risquerait d'être publié).
-1 bis. **Garde-fous de `construire.py` (24/12/2026)** : il s'arrête sans rien écrire si le code n'ouvre pas la sauvegarde en place, s'il manque un fichier dans `prive/`, ou si une date du menu n'est pas dans la semaine. `--forcer` seulement si c'est voulu (nouveau code, fichier retiré exprès).
+1 bis. **Garde-fous de `construire.py` (24/12/2026)** : il s'arrête sans rien écrire si le code n'ouvre pas la sauvegarde en place, s'il manque un fichier dans `prive/`, ou si une date du menu n'est pas dans la semaine. `--nouveau-code` ou `--fichier-retire` seulement si c'est voulu.
 2. Lire les agendas (lecture seule, **jamais d'écriture**, sauf l'agenda « Repas » : voir 3 bis) et Strava (`start_date_local`) → écrire `prive/agenda-AAAA-Sxx.json` (format en tête de `scripts/journee.py`). Semaines ISO : 2026 a une semaine 53 (28/12/2026 → 03/01/2027), puis 2027-S01 commence le 04/01/2027.
 2 bis. Copier le tableau **Poids** du carnet d'entraînement (doc Claude « Carnet d'entraînement – UTA 2027 ») dans `prive/poids.json` : `[{"date": "AAAA-MM-JJ", "kg": 70.0}, …]`. `construire.py` prend la moyenne des 14 derniers jours (≥ 3 pesées) et affiche le recalage toutes les 2 semaines : on en parle avec Nico avant de changer un réglage.
 3. Écrire ou ajuster `prive/menu-AAAA-Sxx.json` (plats de `prive/plats.json`), statut `proposition` puis `validé` après accord de Nico.
@@ -52,5 +52,6 @@ Branche d'essai, test dans Chrome en format téléphone, **changer `CACHE` dans 
 - Whey : ajouter ses valeurs d'étiquette dans `famille.json` → `complement_nico.whey` (nom, pluriel, g_u, kcal, p) dès l'achat.
 - Prix réels : brancher les tickets Lidl.
 - **Coller `scripts/liste-partagee.gs` dans le script Google** (Gérer les déploiements → Nouvelle version, l'adresse ne change pas) : sans ça, les avis et le jour des courses restent sur le téléphone, et les notes changées font une ligne en double.
+- **En passant la branche sur `main`, reconstruire les données (`construire.py`) dans la même publication** : les midis des anciennes données ne disent pas qui mange.
 - Mise à jour quotidienne sans PC (tâche cloud) : à tester.
 - V2 : votes des enfants avec images, essai de batch cooking.

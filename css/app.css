@@ -152,6 +152,7 @@ button, .bouton, select, input { font: inherit; }
 .chips button { border: 0; background: var(--carte); color: var(--texte); border-radius: 999px; padding: 8px 16px; white-space: nowrap; font-weight: 800; box-shadow: var(--ombre); }
 .chips button.actif { background: var(--plein); color: var(--sur); }
 .courses-jour { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--carte); border-radius: 999px; padding: 8px 10px 8px 16px; box-shadow: var(--ombre); margin: 12px 0; font-weight: 700; }
+.courses-jour label, .courses-jour select { max-width: 100%; min-width: 0; }
 .courses-jour select { padding: 8px 12px; border-radius: 999px; border: 0; background: var(--bleu-clair); color: var(--texte); font-weight: 700; }
 .courses-jour .bouton { margin: 0; }
 .semaine { list-style: none; padding: 0; margin: 0; }

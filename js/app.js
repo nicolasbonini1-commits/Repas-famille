@@ -80,8 +80,20 @@ async function charger() {
   S.sem = S.sem ?? (idx >= 0 ? idx : S.d.semaines.length - 1);
   S.jour = S.jour ?? (idx >= 0 ? auj : S.d.semaines[S.sem].jours[0].date);
   if (S.vue === "courses") S.sem = semaineDesCourses();
+  envoyerAnciensChoix();
   rendu();
   Liste.synchroniser();
+}
+
+// Jour des courses choisi avec l'ancienne appli (jamais envoyé, sans date de décision) : partagé une seule fois.
+function envoyerAnciensChoix() {
+  if (S.role !== "nico") return;
+  const m = LS.get("courses_local", {}), le = LS.get("courses_le", {});
+  for (const s of S.d.semaines) if (m[s.id] !== undefined && !le[s.id]) {
+    le[s.id] = aujourdhuiIso();
+    LS.set("courses_le", le);
+    Liste.faire({ type: "courses", semaine: s.id, date: m[s.id], le: le[s.id] });
+  }
 }
 
 // La semaine dont il faut la liste : celle des courses d'aujourd'hui ou des 3 jours qui viennent, sinon les dernières faites.
@@ -103,13 +115,15 @@ function reveil() {
 }
 
 // L'écran reste allumé tant qu'une recette est ouverte (mains dans la farine).
-let verrouEcran = null;
+let verrouEcran = null, demandeEcran = false;
 async function garderEcran(oui) {
   S.recetteEcran = oui;
+  if (demandeEcran) return; // une seule demande à la fois, sinon une reste active après la fermeture
   try {
+    demandeEcran = true;
     if (oui && !(verrouEcran && !verrouEcran.released)) verrouEcran = await navigator.wakeLock?.request("screen");
     if (!S.recetteEcran && verrouEcran) { await verrouEcran.release(); verrouEcran = null; }
-  } catch { /* refusé (batterie faible…) : tant pis */ }
+  } catch { /* refusé (batterie faible…) : tant pis */ } finally { demandeEcran = false; }
 }
 const suivreEcran = () => garderEcran([...document.querySelectorAll("details.cuisine")].some((d) => d.open));
 
@@ -331,8 +345,9 @@ function vueJour() {
 // Midi prévu dans le menu : recette et quantités pour ceux qui mangent à la maison (ou le nombre de parts écrit dans le menu).
 function recetteMidi(j, plat) {
   const coef = S.d.reglages.coef_global;
-  const total = partsMidi(j, plat, S.d.reglages);
-  const qui = j.midi.parts ? "avec les invités" : j.midi.qui.includes("famille") ? "toute la famille" : j.midi.qui.join(", ");
+  const m = j.midi || { qui: [] }; // données construites avant le 24/12/2026 : pas de midi le dimanche, personne les jours d'école
+  const total = partsMidi(j, plat, S.d.reglages) || coefNico(j.besoins?.kcal, plat, S.d.reglages);
+  const qui = m.parts ? "avec les invités" : m.qui.includes("famille") ? "toute la famille" : m.qui.join(", ") || "Nico";
   return h("details", { class: "cuisine", ontoggle: suivreEcran },
     h("summary", {}, `${icone(plat)} ${plat.nom} · ${plat.temps} min`),
     h("p", { class: "petit" }, `Quantités pour ${nb(total * coef, 1)} parts${qui ? ` (${qui})` : ""}.`),
@@ -427,7 +442,7 @@ function choixCourses(i) {
     rendu();
   } },
   // Le week-end d'avant d'abord (menu fait le vendredi), puis la semaine ; une autre date déjà choisie reste visible.
-  [...new Set([c.date, ajoute(s.lundi, -2), ajoute(s.lundi, -1), ...s.jours.map((j) => j.date)])].filter(Boolean).sort()
+  [...new Set([c.date, s.courses?.date, s.courses?.proposee, ajoute(s.lundi, -2), ajoute(s.lundi, -1), ...s.jours.map((j) => j.date)])].filter(Boolean).sort()
     .map((d) => h("option", { value: d, selected: c.date === d }, s.jours.find((j) => j.date === d)?.jour
       || new Date(d + "T12:00").toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "numeric" }) + (d < s.lundi ? " (avant la semaine)" : ""))),
   h("option", { value: "aucune", selected: c.valeur === "aucune" }, "pas cette semaine"));

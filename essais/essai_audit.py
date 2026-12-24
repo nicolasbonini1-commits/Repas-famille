@@ -3,6 +3,7 @@
 
   python3 essais/essai_audit.py [dossier_captures]
 """
+import atexit
 import functools
 import http.server
 import json
@@ -93,8 +94,12 @@ m10 = lire("menu-2027-S10.json")
 os.remove(os.path.join(prive, "menu-2027-S10.json"))
 c, t = construire()
 verifie("prive/ incomplet : arrêt et nom du fichier", c != 0 and "menu-2027-S10.json" in t and open(os.path.join(dest, "data", "prive.enc.json")).read() == avant, t)
-c, t = construire("essai", "--forcer")
-verifie("prive/ incomplet voulu : --forcer passe", c == 0, t)
+c, t = construire("essai", "--fichier-retire")
+verifie("prive/ incomplet voulu : --fichier-retire passe", c == 0, t)
+c, t = construire("autre-code", "--fichier-retire")
+verifie("chaque option ne lève que son garde-fou", c != 0 and "ARRÊT" in t, t)
+c, t = construire("essai", "restaurer", "--fichier-retire")
+verifie("option mélangée : refusée, rien n'est construit", c != 0 and "OK" not in t, t)
 ecrire("menu-2027-S10.json", {**m10, "diners": lire("menu-2027-S09.json")["diners"]})
 c, t = construire()
 verifie("menu avec les dates d'une autre semaine : arrêt", c != 0 and "n'est pas dans la semaine 2027-S10" in t, t)
@@ -150,6 +155,7 @@ srv.daemon_threads = True
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f"http://localhost:{srv.server_port}"
 google = subprocess.Popen(["node", os.path.join(ICI, "faux_google.mjs")], stdout=subprocess.PIPE, text=True)
+atexit.register(google.kill)
 GOOGLE = f"http://127.0.0.1:{google.stdout.readline().strip()}"
 mode = lambda m: urllib.request.urlopen(f"{GOOGLE}/_mode?m={m}").read()
 etat = lambda: json.loads(urllib.request.urlopen(f"{GOOGLE}/_etat").read())
@@ -248,6 +254,23 @@ with sync_playwright() as p:
     mode("ok")
     nico.evaluate("dispatchEvent(new Event('online'))"); nico.wait_for_timeout(500)
     verifie("retour du réseau : envoyé sans rouvrir l'appli", "Beurre" in coches() and "à envoyer" not in nico.locator(".ajouts").inner_text(), coches())
+    mode("perdue")
+    ajouter(nico, "miel"); nico.wait_for_timeout(300)
+    mode("ok")
+    manon.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); manon.wait_for_timeout(400)
+    manon.locator(".ajouts li", has_text="Miel").locator("button[aria-label^=Retirer]").click(); manon.wait_for_timeout(300)
+    nico.evaluate("dispatchEvent(new Event('online'))"); nico.wait_for_timeout(500)
+    verifie("article acheté et retiré par Manon : il ne revient pas quand Nico renvoie son ajout", "Miel" not in coches() and "Miel" not in noms(nico), coches())
+    mode("panne")
+    ajouter(nico, "riz"); nico.wait_for_timeout(200)
+    nico.locator(".ajouts li", has_text="Riz").locator(".case").click(); nico.wait_for_timeout(300)
+    mode("ok")
+    nico.evaluate("dispatchEvent(new Event('online'))"); nico.wait_for_timeout(600)
+    verifie("page d'erreur de Google : les actions repartent dans l'ordre (ajouté puis coché)", coches().get("Riz") is True, coches())
+    nico.evaluate("""() => { const f = JSON.parse(localStorage.liste_file || '[]'); f.push({type: 'note', date: 'faux', plat: '?', qui: 'Nico', note: 5, oid: 'z1'});
+      localStorage.liste_file = JSON.stringify(f); }""")
+    ajouter(nico, "thé"); nico.wait_for_timeout(600)
+    verifie("action refusée pour de bon : elle ne bloque pas les suivantes", "Thé" in coches() and nico.evaluate("JSON.parse(localStorage.liste_file).length") == 0, coches())
     manon.locator(".ajouts .saisie input").fill("papier toil")
     manon.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); manon.wait_for_timeout(500)
     verifie("retour sur l'appli : la liste se met à jour sans effacer la saisie", "Beurre" in noms(manon) and manon.locator(".ajouts .saisie input").input_value() == "papier toil", noms(manon))
@@ -255,7 +278,7 @@ with sync_playwright() as p:
         console.log(s.slice(0, 20), JSON.parse(s).ajouts.length); for (const o of [{{type: 'note', date: '2027-03-02', plat: 'x', qui: 'Nico', note: 999}}, {{type: 'effacer'}}]) console.log((await (await fetch('{GOOGLE}/', {{method: 'POST', body: JSON.stringify(o)}})).text()).slice(0, 25));
         await fetch('{GOOGLE}/', {{method: 'POST', body: JSON.stringify({{type: 'note', date: '2027-03-02', plat: 'x', nom: '=1+1', qui: 'Nico', note: 5}})}}) }})()"""], capture_output=True, text=True).stdout.split("\n")
     verifie("130 articles : la liste ne se bloque pas", r[0].endswith(" 80"), r)
-    verifie("script : note 999 et action inconnue refusées, formule neutralisée", r[1].startswith("<html>") and r[2].startswith("<html>") and etat()["onglets"]["Notes"][-1][2] == "1+1", (r, etat()["onglets"]["Notes"][-1]))
+    verifie("script : note 999 et action inconnue refusées, formule neutralisée", r[1] == r[2] == '{"refus":true}' and etat()["onglets"]["Notes"][-1][2] == "1+1", (r, etat()["onglets"]["Notes"][-1]))
 
     # ---------- 7. Jour des courses ----------
     pg = ouvrir(telephone("nico"), "2027-03-06", "Courses")
@@ -296,6 +319,13 @@ with sync_playwright() as p:
     t = manon.locator(".courses-jour").inner_text()
     verifie("Manon voit le jour des courses choisi par Nico, sans GitHub", str(int(choisi[-2:])) in t and "github" not in manon.content(), (choisi, t))
 
+    # Choix fait avec l'ancienne appli (jamais envoyé) : partagé à l'ouverture
+    ancien = telephone("nico", True)
+    ouvrir(ancien, "2027-03-02")
+    ancien.evaluate("localStorage.courses_local = JSON.stringify({'2027-S10': '2027-03-11'}); localStorage.removeItem('courses_le')")
+    ouvrir(ancien, "2027-03-02"); ancien.wait_for_timeout(500)
+    verifie("jour choisi avec l'ancienne appli : envoyé une fois à l'ouverture", etat()["etat"]["courses"].get("2027-S10", {}).get("date") == "2027-03-11", etat()["etat"].get("courses"))
+
     # ---------- 8. Midi : recette pour les bonnes personnes ----------
     pg = ouvrir(telephone("manon"), "2027-03-07")
     t = pg.locator(".carte.midi").inner_text()
@@ -321,6 +351,11 @@ with sync_playwright() as p:
     photo(pg, "recette")
     pg.locator(".voir-recette").click(); pg.wait_for_timeout(200)
     verifie("recette fermée : l'écran peut s'éteindre", pg.evaluate("window.demandes.at(-1)") == "fin", pg.evaluate("window.demandes"))
+    ouvrir(pg, "2027-03-03", "Semaine")
+    pg.locator(".semaine li").nth(2).click(); pg.wait_for_timeout(300)
+    pg.locator(".voir-recette").click(); pg.wait_for_timeout(300)
+    n = pg.evaluate("[window.demandes.filter((x) => x === 'screen').length, window.demandes.filter((x) => x === 'fin').length]")
+    verifie("recette ouverte depuis Semaine : autant de demandes que de fins, l'écran peut s'éteindre", n[0] == n[1] >= 1, n)
 
     # ---------- 10. Appli laissée ouverte la nuit ----------
     pg = telephone("manon")
@@ -341,12 +376,25 @@ with sync_playwright() as p:
     ouvrir(pg, "2027-03-02")
     pg.goto("about:blank"); pg.goto(f"{BASE}/index.html?jour=2027-03-02#liste=https://exemple.invalid/exec&code=autre"); pg.wait_for_selector("nav")
     verifie("lien piégé : liste étrangère ignorée, code gardé", pg.evaluate("[localStorage.liste_url, JSON.parse(localStorage.code)]") == [None, "essai"] and len(dialogues) == 2, dialogues)
+    vieux = lire("donnees.json")  # comme les données construites avant le 24/12 : midi du dimanche vide, personne les jours d'école
+    vieux["semaines"][0]["jours"][6]["midi"] = None
+    vieux["semaines"][0]["jours"][1]["midi"] = {"qui": [], "plat": None, "note": "enfants à la cantine"}
     casse = lire("donnees.json")
     del casse["semaines"][0]["jours"][1]["sport"]
     sys.path.insert(0, os.path.join(dest, "scripts"))
     from chiffre import chiffre
     bon = open(os.path.join(dest, "data", "donnees.enc.json")).read()
-    json.dump(chiffre(casse, "essai"), open(os.path.join(dest, "data", "donnees.enc.json"), "w"))
+    with open(os.path.join(dest, "data", "donnees.enc.json"), "w") as f:
+        json.dump(chiffre(vieux, "essai"), f)
+    pg = telephone("nico")
+    vus = []
+    for jour in (j9[6], j9[1]):
+        ouvrir(pg, jour, "Plus")
+        pg.locator(".midi-sugg summary").click()
+        vus.append(pg.locator(".midi-sugg").inner_text())
+    verifie("anciennes données : le midi prévu s'affiche avec de vraies quantités", all("Pain complet" in v and "0,0 parts" not in v for v in vus), vus)
+    with open(os.path.join(dest, "data", "donnees.enc.json"), "w") as f:
+        json.dump(chiffre(casse, "essai"), f)
     pg = telephone("manon")
     pg.goto(f"{BASE}/index.html?jour=2027-03-02#code=essai"); pg.wait_for_selector("button")
     verifie("donnée abîmée : message et bouton « Recharger », pas un écran d'attente", "Recharger" in pg.locator("#app").inner_text(), pg.locator("#app").inner_text())
@@ -384,7 +432,12 @@ with sync_playwright() as p:
     pg.evaluate("navigator.serviceWorker.ready.then(() => caches.open('carte-peche-v1'))"); pg.wait_for_timeout(1200)
     s = open(os.path.join(dest, "sw.js"), encoding="utf-8").read()
     open(os.path.join(dest, "sw.js"), "w", encoding="utf-8").write(s.replace('"repas-v7"', '"repas-v8"'))
-    visite(pg); pg.wait_for_timeout(1500)
+    visite(pg)
+    for _ in range(60):  # l'installation de la nouvelle version prend un temps variable
+        if pg.evaluate("caches.open('repas-v8').then((c) => c.keys()).then((k) => k.length)") >= 11:
+            break
+        pg.wait_for_timeout(250)
+    pg.wait_for_timeout(500)
     ks = pg.evaluate("caches.keys()")
     pg.context.set_offline(True)
     Site.etat = "503"
@@ -415,7 +468,6 @@ for nom, c in (("clair", clair), ("sombre", {**clair, **sombre})):
     faibles = [(a, b, round(contraste(c[a], c[b]), 2)) for a, b in PAIRES if contraste(c[a], c[b]) < 4.5]
     verifie(f"contrastes en mode {nom} : tous ≥ 4,5", not faibles, faibles)
 
-google.kill()
 srv.shutdown()
 shutil.rmtree(tmp, ignore_errors=True)
 print(f"{sum(res)}/{len(res)} OK")

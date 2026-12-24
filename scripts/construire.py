@@ -3,7 +3,8 @@
 
   python3 scripts/construire.py            # prive/* → data/donnees.enc.json + data/prive.enc.json
   python3 scripts/construire.py restaurer  # data/prive.enc.json → prive/ (nouvelle machine, session cloud)
-  python3 scripts/construire.py --forcer   # passe outre les 2 garde-fous (nouveau code voulu, fichier retiré exprès)
+  python3 scripts/construire.py --nouveau-code   # change le code exprès (ne vérifie plus l'ancien)
+  python3 scripts/construire.py --fichier-retire # un fichier de prive/ a été enlevé exprès
 
 Étapes : poids = moyenne des pesées de prive/poids.json (14 derniers jours, ≥ 3 pesées) ; pour chaque
 prive/agenda-<S>.json, recalcule le contexte (journee.py), y ajoute le menu prive/menu-<S>.json et les
@@ -16,6 +17,7 @@ pour pouvoir reprendre depuis n'importe où sans rien de personnel en clair dans
 import glob
 import json
 import os
+import re
 import sys
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -81,7 +83,9 @@ LEGUMES_SECS = ("lentilles", "pois chiches", "haricots rouges", "haricots blancs
 
 def controle_plats(plats, erreurs):
     for k, v in plats.items():
-        manque = [c for c in ("nom", "type", "temps", "ingredients", "etapes") if not v.get(c)]
+        manque = [c for c in ("nom", "type", "temps", "ingredients", "etapes") if v.get(c) is None]
+        if not re.fullmatch(r"[\w-]{1,60}", k, re.ASCII):
+            erreurs.append(f"plat « {k} » : identifiant à écrire en lettres sans accent, chiffres, _ ou -")
         if manque:
             erreurs.append(f"plat « {k} » : il manque {', '.join(manque)}")
 
@@ -103,7 +107,7 @@ def controle_semaine(sid, ag, menu, erreurs, messages):
             messages.append(f"{sid} : pas de dîner ni d'explication (« pourquoi ») le {', '.join(sans)}")
 
 
-def verifie_sauvegarde(code, noms):
+def verifie_sauvegarde(code, noms, options):
     """Avant d'écraser : même code que la sauvegarde en place, et aucun fichier perdu en route."""
     f = os.path.join(DATA, "prive.enc.json")
     if not os.path.exists(f):
@@ -111,12 +115,14 @@ def verifie_sauvegarde(code, noms):
     try:
         anciens = dechiffre(lire(f), code)
     except Exception:
+        if "--nouveau-code" in options:
+            return
         sys.exit("ARRÊT : ce code n'ouvre pas la sauvegarde actuelle (data/prive.enc.json). Rien n'a été écrit. "
-                 "Vérifie le code ; si tu en changes exprès, relance avec --forcer.")
+                 "Vérifie le code ; si tu en changes exprès, relance avec --nouveau-code.")
     perdus = sorted(set(anciens) - set(noms))
-    if perdus:
+    if perdus and "--fichier-retire" not in options:
         sys.exit(f"ARRÊT : prive/ est incomplet, il manque {', '.join(perdus)}. Rien n'a été écrit. "
-                 "Lance d'abord « construire.py restaurer » ; si c'est voulu, relance avec --forcer.")
+                 "Lance d'abord « construire.py restaurer » ; si c'est voulu, relance avec --fichier-retire.")
 
 
 def equilibre(plats, messages):
@@ -167,7 +173,7 @@ def secours(cfg, plats):
     return [k for k in ids if k in plats]
 
 
-def construire(forcer=False):
+def construire(options=()):
     cfg = lire(os.path.join(PRIVE, "famille.json"))
     messages = []
     poids(cfg, datetime.now(PARIS).date(), messages)
@@ -226,8 +232,7 @@ def construire(forcer=False):
     code = lire_code()
     os.makedirs(DATA, exist_ok=True)
     sauvegarde = {os.path.basename(p): lire(p) for p in sorted(glob.glob(os.path.join(PRIVE, "*.json"))) if not p.endswith("donnees.json")}
-    if not forcer:
-        verifie_sauvegarde(code, sauvegarde)
+    verifie_sauvegarde(code, sauvegarde, options)
     d_enc, s_enc = chiffre(donnees, code), chiffre(sauvegarde, code)
     ecrire(os.path.join(DATA, "donnees.enc.json"), d_enc)
     ecrire(os.path.join(DATA, "prive.enc.json"), s_enc)
@@ -247,4 +252,9 @@ def restaurer():
 
 
 if __name__ == "__main__":
-    restaurer() if sys.argv[1:] == ["restaurer"] else construire("--forcer" in sys.argv[1:])
+    if sys.argv[1:] == ["restaurer"]:
+        restaurer()
+    elif set(sys.argv[1:]) <= {"--nouveau-code", "--fichier-retire"}:
+        construire(sys.argv[1:])
+    else:
+        sys.exit(__doc__)
