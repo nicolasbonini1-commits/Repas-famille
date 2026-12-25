@@ -433,9 +433,11 @@ with sync_playwright() as p:
     pg.evaluate("navigator.serviceWorker.ready"); pg.wait_for_timeout(1200)
     pg.evaluate("caches.keys().then((ks) => Promise.all(ks.map((k) => caches.delete(k))))")
     visite(pg); pg.wait_for_timeout(800)
+    remis = pg.evaluate("caches.open('repas-v7').then((c) => c.keys()).then((r) => r.map((x) => new URL(x.url).pathname))")
     pg.context.set_offline(True); Site.etat = "503"
     v = visite(pg)
-    verifie("mémoires vidées par une autre appli : une ouverture avec réseau suffit à tout remettre", isinstance(v, float), v)
+    manque = [f for f in ("/", "/js/app.js", "/js/planif.js", "/js/crypto.js", "/js/liste.js", "/css/app.css", "/data/donnees.enc.json") if f not in remis]
+    verifie("mémoires vidées par une autre appli : une ouverture avec réseau suffit à tout remettre", isinstance(v, float) and not manque, (v, manque))
     pg.context.set_offline(False); Site.etat = "ok"
     # Mémoire du téléphone pleine : le menu frais s'affiche, pas l'ancien
     sw_vrai = open(os.path.join(dest, "sw.js"), encoding="utf-8").read()
