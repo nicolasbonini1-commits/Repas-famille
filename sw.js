@@ -33,7 +33,9 @@ self.addEventListener("fetch", (e) => {
     const reseau = fetch(e.request).then(async (r) => {
       if (!r.ok) throw new Error(String(r.status));
       const copie = new Response(await r.blob(), { headers: r.headers }); // lue en entier : une réponse coupée est refusée
-      if (memoire || DONNEES.some((d) => cle.endsWith(d))) await c.put(cle, copie.clone());
+      // Toujours rangée (une autre appli de la même adresse a pu vider nos mémoires : elles se remplissent à nouveau) ;
+      // mémoire du téléphone pleine : la réponse fraîche sert quand même.
+      await c.put(cle, copie.clone()).catch(() => {});
       return copie;
     });
     if (!memoire) return reseau;

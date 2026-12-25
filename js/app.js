@@ -4,7 +4,7 @@ import { planifier, listeCourses, quantite, formate, formateAchat, partsMidi, pa
 
 const LS = {
   get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } },
-  set(k, v) { localStorage.setItem(k, JSON.stringify(v)); },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* mémoire pleine ou bloquée : le menu s'affiche quand même */ } },
 };
 const app = document.getElementById("app");
 const S = { d: null, partage: { semaines: {} }, vue: LS.get("vue", "auj"), sem: null, jour: null, recette: false, role: "manon" };

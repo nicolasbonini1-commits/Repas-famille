@@ -47,6 +47,10 @@ Branche d'essai, test dans Chrome en format téléphone, **changer `CACHE` dans 
 - Feuille Google « Repas-famille » créée le 18/12/2026 dans le Drive de Nico (onglet « Notes » créé par le script au premier vote).
 - **Passé sur `main` le 18/12/2026 avec l'accord de Nico.** Reste : (fait le 18/12/2026 : script collé, déployé en Application Web, lecture et écriture testées ; lien dans un brouillon Gmail de Nico) ; ouvrir l'appli avec `#liste=<adresse …/exec>` sur les deux téléphones ; skill agent-cuisine mis à jour le 18/12/2026.
 
+### Relecture à l'aveugle du 25/12/2026 (branche `essai-audit-24dec`)
+- Corrigé, avec un essai chacun (75/75 et 49/49) : mémoires vidées par une autre appli de la même adresse = tout se remet à la première ouverture avec réseau (`sw.js`) ; mémoire du téléphone pleine = le menu frais s'affiche quand même, et une action pas enregistrée est dite (`app.js`, `liste.js`).
+- Connu, pas corrigé (mineur) : étapes de recette barrées perdues si la liste se synchronise ; au-delà de 3 000 notes le script Google bloque la file ; natation et course le même jour : la natation compte 0 sans avertissement.
+
 ## À faire
 - Plan sport de la semaine : rituel du dimanche pour l'instant ; à réévaluer (vendredi ou samedi), car le menu et les courses ont besoin du plan avant.
 - Whey : ajouter ses valeurs d'étiquette dans `famille.json` → `complement_nico.whey` (nom, pluriel, g_u, kcal, p) dès l'achat.

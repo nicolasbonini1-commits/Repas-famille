@@ -427,6 +427,39 @@ with sync_playwright() as p:
     v = visite(pg)
     verifie("réseau muet : l'appli s'ouvre en moins de 8 secondes", isinstance(v, float) and v < 8, v)
     Site.etat = "ok"
+    # Relecture du 25/12/2026 : une autre appli de la même adresse vide toutes les mémoires (c'était le cas de Carte-peche et de Bourse-lab)
+    pg = telephone("manon", sw="allow")
+    pg.goto(f"{BASE}/?jour=2027-03-02#code=essai&manon"); pg.wait_for_selector("nav")
+    pg.evaluate("navigator.serviceWorker.ready"); pg.wait_for_timeout(1200)
+    pg.evaluate("caches.keys().then((ks) => Promise.all(ks.map((k) => caches.delete(k))))")
+    visite(pg); pg.wait_for_timeout(800)
+    pg.context.set_offline(True); Site.etat = "503"
+    v = visite(pg)
+    verifie("mémoires vidées par une autre appli : une ouverture avec réseau suffit à tout remettre", isinstance(v, float), v)
+    pg.context.set_offline(False); Site.etat = "ok"
+    # Mémoire du téléphone pleine : le menu frais s'affiche, pas l'ancien
+    sw_vrai = open(os.path.join(dest, "sw.js"), encoding="utf-8").read()
+    open(os.path.join(dest, "sw.js"), "w", encoding="utf-8").write('Cache.prototype.put = () => Promise.reject(new DOMException("plein", "QuotaExceededError"));\n' + sw_vrai)
+    pg = telephone("manon", sw="allow")
+    pg.goto(f"{BASE}/?jour=2027-03-02#code=essai&manon"); pg.wait_for_selector("nav")
+    pg.evaluate("navigator.serviceWorker.ready"); pg.wait_for_timeout(1200)
+    frais = json.loads(json.dumps(lire("donnees.json"))); frais["maj"] = "2027-03-01 23:59"
+    with open(os.path.join(dest, "data", "donnees.enc.json"), "w") as f:
+        json.dump(chiffre(frais, "essai"), f)
+    visite(pg)
+    verifie("mémoire pleine : le dernier menu publié s'affiche", "2027-03-01 23:59" in pg.locator("footer").inner_text(), pg.locator("footer").inner_text())
+    open(os.path.join(dest, "data", "donnees.enc.json"), "w").write(bon)
+    open(os.path.join(dest, "sw.js"), "w", encoding="utf-8").write(sw_vrai)
+    # Stockage plein : l'appli s'ouvre, et une action pas enregistrée est dite
+    pg = telephone("nico")
+    ouvrir(pg, j9[1], "Jour")
+    dits = []
+    pg.on("dialog", lambda d: (dits.append(d.message), d.accept()))
+    pg.context.add_init_script("Storage.prototype.setItem = () => { throw new DOMException('plein', 'QuotaExceededError'); }")
+    visite(pg)
+    verifie("stockage plein : le menu s'affiche", pg.locator("nav").count() == 1 and "n'arrive pas" not in pg.locator("#app").inner_text(), pg.locator("#app").inner_text()[:200])
+    pg.locator(".actions .bouton").first.click(); pg.wait_for_timeout(300)
+    verifie("stockage plein : l'appli dit que ce n'est pas enregistré", any("Pas enregistré" in d for d in dits), dits)
     pg = telephone("manon", sw="allow")  # téléphone neuf : l'essai « muet » laisse une recherche de mise à jour en suspens
     pg.goto(f"{BASE}/?jour=2027-03-02#code=essai&manon"); pg.wait_for_selector("nav")
     pg.evaluate("navigator.serviceWorker.ready.then(() => caches.open('carte-peche-v1'))"); pg.wait_for_timeout(1200)

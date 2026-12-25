@@ -126,10 +126,15 @@ export const Liste = {
     const neuf = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     op.id = op.id || neuf();
     if (op.type === "cocher" && op.fait == null) op.fait = !this.etat().ajouts.find((a) => a.id === op.id)?.fait;
-    ecrire("liste_etat", appliquer(this.etat(), op));
-    if (!this.url() && !NOUVEAUX.includes(op.type)) return Promise.resolve();
-    op.oid = neuf(); // numéro de l'action : le script ignore une action déjà traitée (réponse perdue en route)
-    ecrire("liste_file", [...this.file(), op].slice(-200));
+    try {
+      ecrire("liste_etat", appliquer(this.etat(), op));
+      if (!this.url() && !NOUVEAUX.includes(op.type)) return Promise.resolve();
+      op.oid = neuf(); // numéro de l'action : le script ignore une action déjà traitée (réponse perdue en route)
+      ecrire("liste_file", [...this.file(), op].slice(-200));
+    } catch { // on le dit, au lieu de casser la page
+      alert("Pas enregistré : la mémoire du téléphone est pleine ou bloquée.");
+      return Promise.resolve();
+    }
     return this.url() ? (envoiEnCours || Promise.resolve()).then(() => this.synchroniser()) : Promise.resolve();
   },
 };
